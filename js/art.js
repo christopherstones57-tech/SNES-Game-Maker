@@ -661,6 +661,65 @@ function sprAsteroid() {
   outline(p, 5);
   return p;
 }
+function sprBossCore() {
+  const p = blankPixels(0);
+  // horns
+  rect(p, 2, 2, 2, 4, 15); rect(p, 12, 2, 2, 4, 15);
+  px(p, 2, 1, 2); px(p, 13, 1, 2);
+  // armoured dome
+  ellipse(p, 8, 8.2, 6.4, 5.4, 15);
+  ellipse(p, 8, 7.8, 5, 4.2, 3);
+  ellipse(p, 8, 8.2, 3.7, 3.7, 4);
+  // glowing eye
+  ellipse(p, 8, 8.2, 2.4, 2.4, 8);
+  ellipse(p, 8, 8.2, 1.3, 1.3, 1);
+  px(p, 8, 8, 9);
+  // cheek lights and jaw
+  px(p, 1, 7, 10); px(p, 14, 7, 10);
+  rect(p, 5, 12, 2, 2, 4); rect(p, 9, 12, 2, 2, 4);
+  px(p, 7, 13, 8); px(p, 8, 13, 8);
+  outline(p, 5);
+  return p;
+}
+function sprBossWing() {
+  const p = blankPixels(0);
+  // swept wing blade
+  row(p, 2, 10, 13, 15);
+  row(p, 3, 7, 14, 15);
+  row(p, 4, 5, 14, 3);
+  row(p, 5, 4, 14, 15);
+  row(p, 6, 3, 15, 3);
+  row(p, 7, 4, 14, 15);
+  row(p, 8, 5, 12, 4);
+  // wingtip lights
+  rect(p, 12, 3, 2, 2, 8); px(p, 13, 3, 1); px(p, 13, 4, 9);
+  // cannon pod under the wing
+  rect(p, 5, 9, 6, 5, 3);
+  rect(p, 6, 10, 4, 3, 4);
+  px(p, 6, 10, 10); px(p, 9, 10, 10);
+  rect(p, 7, 13, 2, 2, 5);
+  px(p, 7, 14, 8); px(p, 8, 14, 8);
+  row(p, 6, 5, 10, 7);
+  outline(p, 5);
+  return p;
+}
+function sprBossPod() {
+  const p = blankPixels(0);
+  // armoured housing
+  ellipse(p, 8, 7, 5.6, 4.4, 15);
+  ellipse(p, 8, 6.4, 4.2, 2.8, 3);
+  // side fins
+  rect(p, 1, 6, 2, 5, 4); rect(p, 13, 6, 2, 5, 4);
+  px(p, 1, 6, 10); px(p, 14, 6, 10);
+  // twin barrels
+  rect(p, 5, 10, 2, 5, 3); rect(p, 9, 10, 2, 5, 3);
+  px(p, 5, 14, 8); px(p, 6, 14, 8); px(p, 9, 14, 8); px(p, 10, 14, 8);
+  rect(p, 7, 11, 2, 3, 4);
+  // eye
+  ellipse(p, 8, 6, 1.8, 1.8, 8); px(p, 8, 6, 1);
+  outline(p, 5);
+  return p;
+}
 
 const PLATFORMER_SPRITE_DEFS = [
   ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
@@ -669,6 +728,7 @@ const PLATFORMER_SPRITE_DEFS = [
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
   ['Tank', sprTank], ['Power-Up', sprPowerup], ['Asteroid', sprAsteroid],
+  ['Boss Core', sprBossCore], ['Boss Wing', sprBossWing], ['Boss Pod', sprBossPod],
 ];
 
 export const PLATFORMER_ENTITIES = [
@@ -685,6 +745,7 @@ export const SHMUP_ENTITIES = [
   { id: 3, key: 'tank', name: 'Tank', sprite: 3 },
   { id: 4, key: 'asteroid', name: 'Asteroid', sprite: 5 },
   { id: 5, key: 'powerup', name: 'Power-Up', sprite: 4 },
+  { id: 6, key: 'boss', name: 'Boss', sprite: 6 },
 ];
 
 export const TILE_DEFS = {
@@ -708,6 +769,10 @@ export const GRID = {
   shmup: { cols: 16, rows: 16 },
 };
 export const MAX_STAGES = 10;
+export const MUSIC_OPTIONS = {
+  platformer: { id: 'pixel-adventure', label: 'Adventure Theme' },
+  shmup: { id: 'star-battle', label: 'Star Battle' },
+};
 export const TYPE_INFO = {
   platformer: {
     label: 'Platformer', icon: '🏃', tag: 'Side-scrolling action',
@@ -762,8 +827,8 @@ export function createProject(type, name) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     settings: isPlatformer
-      ? { title: 'PIXEL QUEST', lives: 3, sfx: true }
-      : { title: 'STAR RAIDER', lives: 3, scrollSpeed: 1, sfx: true },
+      ? { title: 'PIXEL QUEST', lives: 3, sfx: true, music: MUSIC_OPTIONS.platformer.id }
+      : { title: 'STAR RAIDER', lives: 3, scrollSpeed: 1, sfx: true, music: MUSIC_OPTIONS.shmup.id },
     palettes: {
       bg: PALETTES[type].bg.slice(),
       spr: PALETTES[type].spr.slice(),
@@ -856,5 +921,6 @@ function buildShmupDemo(L) {
   wave(12, [[7, 4], [8, 4]]); // asteroid pair
   wave(13, [[7, 5]]);
   wave(14, [[5, 3], [10, 3]]);
-  wave(15, [[3, 2], [12, 2], [7, 1]]);
+  wave(15, [[3, 2], [12, 2]]);
+  putEntity(L, 7, 15, 6); // boss guards the last wave row
 }

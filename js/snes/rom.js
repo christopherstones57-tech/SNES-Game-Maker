@@ -42,8 +42,6 @@ export function analyzeProject(project) {
       if (waveCount > 48) warnings.push(`${pre}There are ${waveCount} wave markers; the SNES engine exports the first 48.`);
     }
   });
-  const titleLen = cleanTitle(project.settings.title || project.name).length;
-  if (titleLen >= 21) warnings.push('The in-game title uses 21 characters — the SNES header title limit. Longer titles are shortened.');
   const rawTitle = String(project.settings.title || project.name || '').toUpperCase().trim();
   if (rawTitle.length > 21) warnings.push('Game title is longer than 21 characters and will be shortened in the ROM header.');
   return warnings;
@@ -87,18 +85,18 @@ export function buildRom(project, { includeSource = false } = {}) {
       blob.set(buildCollision(project, level), 0x1000);
       const sp = buildPlatformerSpawns(project, level);
       blob.set(sp.bytes.subarray(0, 0x100), 0x1400);
-      if (sp.truncated) warnings.push(`${pre}Some entity markers were left out because the platformer entity limit (31) was reached.`);
     } else {
       blob.set(buildTilemapShmup(level), 0);
       const wv = buildShmupWaves(project, level);
       blob.set(wv.bytes.subarray(0, 0x188), 0x0800);
-      if (wv.truncated) warnings.push(`${pre}Some wave markers were left out because the 48-enemy limit was reached.`);
     }
     return blob;
   });
 
   const sfxEnabled = project.settings.sfx !== false;
-  const sfxBlob = sfxEnabled ? buildSpcBlob() : null;
+  const musicEnabled = project.settings.music !== 'off' && project.settings.music !== false;
+  const musicTrack = musicEnabled ? (isPlatformer ? 'platformer' : 'shmup') : null;
+  const spcBlob = (sfxEnabled || musicEnabled) ? buildSpcBlob({ musicTrack }) : null;
 
   const asset = {
     bgTiles: buildBgTiles(project.tiles),
@@ -110,7 +108,8 @@ export function buildRom(project, { includeSource = false } = {}) {
     stageDma,
     stageCount: stages.length,
     sfxEnabled,
-    sfxBlob,
+    musicEnabled,
+    sfxBlob: spcBlob,
     messages,
     centers,
   };

@@ -62,6 +62,7 @@ game_init:
   lda #STATE_TITLE
   sta GAME_STATE
   jsr sfx_init
+  jsr music_play
   jsr stage_upload
   jsr load_level
   jsr build_oam
@@ -99,6 +100,7 @@ ns_more:
   jsr load_level
   lda #STATE_PLAY
   sta GAME_STATE
+  jsr music_play
   jsr end_blank
   rts
 
@@ -672,6 +674,7 @@ hurt_player:
   bne hp_respawn
   lda #STATE_OVER
   sta GAME_STATE
+  jsr music_fade
   lda #$0000
   sta PL_VX
   sta PL_VY
@@ -946,6 +949,7 @@ uoe_goal_touch:
   jsr sfx_play
   lda #STATE_WIN
   sta GAME_STATE
+  jsr music_fade
   lda #$0000
   sta PL_VX
   sta PL_VY
@@ -994,6 +998,7 @@ gu_other:
   and #$9080
   beq gu_done
   jsr start_game
+  jsr music_play
   rts
 gu_title:
   lda NEW_W
@@ -1141,10 +1146,11 @@ dw_draw_player:
   sta SPR_Y
   lda #$0000
   sta SPR_TILE
+  lda #$0030            ; OAM priority 3 so sprites draw in front of BG1
   sta SPR_ATTR
   lda PL_FACING
   beq dw_attr_ready
-  lda #$0040
+  lda #$0070            ; priority 3 + horizontal flip
   sta SPR_ATTR
 dw_attr_ready:
   jsr add_spr16
@@ -1184,7 +1190,7 @@ dw_ent_loop:
   lda spr_tile_tbl,y
   sta SPR_TILE
   rep #$20
-  lda #$0000
+  lda #$0030            ; OAM priority 3 so sprites draw in front of BG1
   sta SPR_ATTR
   jsr add_spr16
   rep #$20
@@ -1318,7 +1324,7 @@ bo_end:
     uploads,
     buildInitTail(),
     COMMON_ROUTINES,
-    buildSfxRoutines(asset.sfxEnabled, asset.sfxBlob ? asset.sfxBlob.length : 0),
+    buildSfxRoutines(asset.sfxEnabled, asset.musicEnabled, asset.sfxBlob ? asset.sfxBlob.length : 0),
     fullCode,
     COMMON_DATA,
     buildSfxData(asset.sfxBlob),

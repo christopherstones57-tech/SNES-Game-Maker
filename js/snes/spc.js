@@ -1,20 +1,29 @@
-// SPC700 sound-effect driver: a tiny APU RAM program + BRR loop waveforms +
-// per-frame effect scripts that the 65816 engine uploads at boot and triggers
-// through the APU I/O ports.
+// SPC700 audio driver: a tiny APU RAM program + BRR loop waveforms +
+// per-frame effect scripts and looping chiptune tracks that the 65816 engine
+// uploads at boot and triggers through the APU I/O ports.
 
 export const SFX = { JUMP: 1, STOMP: 2, COIN: 3, SHOT: 4, HIT: 5, CLEAR: 6 };
 
 const ORIGIN = 0x0200;
-const CODE_LIMIT = 0x0400;
-const DIR_ADDR = 0x0400;
-const WAVE_SQUARE = 0x0410;
-const WAVE_PULSE = 0x0419;
-const SRC_TBL = 0x0430;
-const KON_TBL = 0x0436;
-const PTR_LO_TBL = 0x043C;
-const PTR_HI_TBL = 0x0442;
-const SCRIPT_BASE = 0x0450;
-const SCRIPT_LIMIT = 0x0600;
+const CODE_LIMIT = 0x0600;
+const DIR_ADDR = 0x0600;      // sample directory page (DSP DIR = $06)
+const WAVE_SQUARE = 0x0610;
+const WAVE_PULSE = 0x0619;
+const SRC_TBL = 0x0630;
+const KON_TBL = 0x0636;
+const PTR_LO_TBL = 0x063C;
+const PTR_HI_TBL = 0x0642;
+const SCRIPT_BASE = 0x0650;
+const SCRIPT_LIMIT = 0x0800;
+const FREQ_TBL = 0x0800;      // byte offset 2 + n*2 holds note n's pitch
+const TRACK_BASE = 0x0880;    // tempo, row count, then interleaved lead/bass rows
+
+const MUSIC_LOW_MIDI = 36;    // C2
+const MUSIC_NOTES = 60;       // C2..B6
+const TRACK_START = TRACK_BASE + 2;
+
+const hex2 = (v) => '$' + (v & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+const hex4 = (v) => '$' + (v & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
 
 const BRANCH_OPS = { bra: 0x2F, beq: 0xF0, bne: 0xD0, bcs: 0xB0, bcc: 0x90, bmi: 0x30, bpl: 0x10 };
 const ALU_IMM = { or: 0x08, and: 0x28, eor: 0x48, adc: 0x88, sbc: 0xA8, cmp: 0x68 };
@@ -177,6 +186,8 @@ start:
   mov $00, a
   mov $01, a
   mov $02, a
+  mov a, #2
+  mov $09, a
   ; FLG: unmute, echo writes disabled, noise frequency $1A
   mov a, #$6C
   mov $F2, a
@@ -194,7 +205,7 @@ start:
   ; sample directory page
   mov a, #$5D
   mov $F2, a
-  mov a, #$04
+  mov a, #${hex2(DIR_ADDR >> 8)}
   mov $F3, a
   ; noise on voices 1 (stomp) and 4 (hit)
   mov a, #$3D
@@ -210,7 +221,7 @@ start:
   mov $F2, a
   mov a, #0
   mov $F3, a
-  ; init voices 0..5
+  ; init voices 0..7 (6 and 7 carry the music channels)
   mov x, #0
 init_voice:
   mov a, x
@@ -245,8 +256,19 @@ init_voice:
   mov $16+x, a
   mov $1C+x, a
   inx
-  cmp x, #6
+  cmp x, #8
   bne init_voice
+  ; music sequencer state: $30 ptr lo, $31 ptr hi, $32 rows, $33 wait,
+  ; $34 vol lead, $35 vol bass, $36 state (0 off, 1 play, 2 fade), $37 tempo
+  mov a, #0
+  mov $30, a
+  mov $31, a
+  mov $32, a
+  mov $33, a
+  mov $34, a
+  mov $35, a
+  mov $36, a
+  mov $37, a
   ; tell the 65816 the driver is running
   mov a, #$A5
   mov $F5, a
@@ -263,6 +285,20 @@ main_loop:
   mov x, a
   call trigger
 no_cmd:
+  mov a, $F7
+  cmp a, $09
+  beq no_mcmd
+  mov $09, a
+  and a, #$7F
+  cmp a, #1
+  bne chk_mfade
+  call music_start
+  bra no_mcmd
+chk_mfade:
+  cmp a, #2
+  bne no_mcmd
+  call music_fade
+no_mcmd:
   mov a, $F6
   cmp a, $01
   beq main_loop
@@ -275,7 +311,7 @@ trigger:
   mov a, x
   xcn a
   mov $03, a
-  mov a, $0430+x
+  mov a, ${hex4(SRC_TBL)}+x
   mov y, a
   mov a, $03
   or a, #$04
@@ -290,13 +326,13 @@ trigger:
   mov a, $03
   or a, #$03
   movw $F2, ya
-  mov a, $043C+x
+  mov a, ${hex4(PTR_LO_TBL)}+x
   mov $10+x, a
-  mov a, $0442+x
+  mov a, ${hex4(PTR_HI_TBL)}+x
   mov $16+x, a
   mov a, #1
   mov $1C+x, a
-  mov a, $0436+x
+  mov a, ${hex4(KON_TBL)}+x
   or a, $02
   mov $02, a
   ret
@@ -365,6 +401,7 @@ tick_next:
   inx
   cmp x, #6
   bne tick_loop
+  call music_tick
   mov a, $02
   beq tick_done
   mov y, a
@@ -373,6 +410,180 @@ tick_next:
   mov a, #0
   mov $02, a
 tick_done:
+  ret
+
+; ---- Music sequencer -------------------------------------------------------
+music_start:
+  mov a, #1
+  mov $36, a
+  mov a, #0
+  mov $34, a
+  mov $35, a
+  mov $33, a
+  ; voice 6 = pulse lead, voice 7 = square bass, silent and keyed off
+  mov a, #$64
+  mov y, #1
+  movw $F2, ya
+  mov a, #$74
+  mov y, #0
+  movw $F2, ya
+  mov a, #$67
+  mov y, #0
+  movw $F2, ya
+  mov a, #$77
+  mov y, #0
+  movw $F2, ya
+  mov a, #$5C
+  mov y, #$C0
+  movw $F2, ya
+  ; pointer to first row, row count and tempo from the track header
+  mov a, #${hex2(TRACK_START & 0xFF)}
+  mov $30, a
+  mov a, #${hex2((TRACK_START >> 8) & 0xFF)}
+  mov $31, a
+  mov a, ${hex4(TRACK_BASE + 1)}
+  mov $32, a
+  mov a, ${hex4(TRACK_BASE)}
+  mov $37, a
+  ret
+
+music_fade:
+  mov a, $36
+  cmp a, #1
+  bne mf_done
+  mov a, #2
+  mov $36, a
+mf_done:
+  ret
+
+music_gain:
+  mov a, #$67
+  mov y, $34
+  movw $F2, ya
+  mov a, #$77
+  mov y, $35
+  movw $F2, ya
+  ret
+
+music_tick:
+  mov a, $36
+  beq mt_done
+  cmp a, #2
+  beq mt_fade
+  mov a, $33
+  bne mt_timer
+  call music_row
+  mov a, $37
+  dec a
+  mov $33, a
+  bra mt_env
+mt_timer:
+  dec $33
+mt_env:
+  mov a, $34
+  beq mt_env7
+  dec $34
+mt_env7:
+  mov a, $35
+  beq mt_gain
+  dec $35
+mt_gain:
+  call music_gain
+  ret
+mt_fade:
+  mov a, $34
+  beq mt_fade7
+  dec a
+  beq mt_fade6
+  dec a
+mt_fade6:
+  mov $34, a
+mt_fade7:
+  mov a, $35
+  beq mt_fade_check
+  dec a
+  beq mt_fade7b
+  dec a
+mt_fade7b:
+  mov $35, a
+mt_fade_check:
+  mov a, $34
+  or a, $35
+  bne mt_gain
+  mov a, #0
+  mov $36, a
+  bra mt_gain
+mt_done:
+  ret
+
+; Load one row of the track: lead byte, then bass byte.
+music_row:
+  mov a, $30
+  mov $04, a
+  mov a, $31
+  mov $05, a
+  mov y, #0
+  mov a, [$04]+y
+  beq mr_lead_rest
+  mov x, a
+  mov a, ${hex4(FREQ_TBL)}+x
+  mov y, a
+  mov a, #$62
+  movw $F2, ya
+  mov a, ${hex4(FREQ_TBL + 1)}+x
+  mov y, a
+  mov a, #$63
+  movw $F2, ya
+  mov a, #60
+  mov $34, a
+  mov a, $02
+  or a, #$40
+  mov $02, a
+  bra mr_bass
+mr_lead_rest:
+  mov a, #0
+  mov $34, a
+mr_bass:
+  mov y, #1
+  mov a, [$04]+y
+  beq mr_bass_rest
+  mov x, a
+  mov a, ${hex4(FREQ_TBL)}+x
+  mov y, a
+  mov a, #$72
+  movw $F2, ya
+  mov a, ${hex4(FREQ_TBL + 1)}+x
+  mov y, a
+  mov a, #$73
+  movw $F2, ya
+  mov a, #40
+  mov $35, a
+  mov a, $02
+  or a, #$80
+  mov $02, a
+  bra mr_adv
+mr_bass_rest:
+  mov a, #0
+  mov $35, a
+mr_adv:
+  clrc
+  mov a, $04
+  adc a, #2
+  mov $30, a
+  mov a, $05
+  adc a, #0
+  mov $31, a
+  mov a, $32
+  dec a
+  mov $32, a
+  bne mr_done
+  mov a, #${hex2(TRACK_START & 0xFF)}
+  mov $30, a
+  mov a, #${hex2((TRACK_START >> 8) & 0xFF)}
+  mov $31, a
+  mov a, ${hex4(TRACK_BASE + 1)}
+  mov $32, a
+mr_done:
   ret
 `;
 
@@ -413,10 +624,101 @@ function makeScripts() {
   return [jump, stomp, coin, shot, hit, clear].map(toBytes);
 }
 
-export function buildSpcBlob() {
+const TRACK_DEFS = {
+  platformer: {
+    tempo: 7,
+    lead: [
+      'E5 - G5 - C6 - B5 - A5 - G5 - E5 - - -',
+      'A5 - C6 - E6 - D6 - C6 - B5 - A5 - - -',
+      'F5 - A5 - C6 - B5 - A5 - G5 - F5 - - -',
+      'G5 - B5 - D6 - C6 - B5 - A5 - G5 - D5 -',
+      'C6 - B5 - A5 - G5 - E5 - G5 - C6 - - -',
+      'E5 - A5 - C6 - A5 - E5 - A5 - C6 - - -',
+      'A5 - C6 - A5 - F5 - G5 - A5 - C6 - - -',
+      'D6 - B5 - G5 - B5 - D6 - C6 - B5 - G5 -',
+    ],
+    bass: [
+      'C3 - C3 - G2 - C3 - C3 - G2 - C3 - G2 -',
+      'A2 - A2 - E3 - A2 - A2 - E3 - A2 - E3 -',
+      'F2 - F2 - C3 - F2 - F2 - C3 - F2 - A2 -',
+      'G2 - G2 - D3 - G2 - G2 - D3 - G2 - B2 -',
+      'C3 - C3 - G2 - C3 - C3 - G2 - C3 - G2 -',
+      'A2 - A2 - E3 - A2 - A2 - E3 - A2 - E3 -',
+      'F2 - F2 - C3 - F2 - F2 - C3 - F2 - A2 -',
+      'G2 - G2 - D3 - G2 - G2 - D3 - G2 - B2 -',
+    ],
+  },
+  shmup: {
+    tempo: 6,
+    lead: [
+      'A4 - C5 - E5 - A5 - G5 - E5 - C5 - E5 -',
+      'F4 - A4 - C5 - F5 - E5 - C5 - A4 - C5 -',
+      'G4 - C5 - E5 - G5 - F5 - E5 - C5 - E5 -',
+      'G4 - B4 - D5 - G5 - F5 - D5 - B4 - D5 -',
+      'A5 - E5 - C5 - E5 - A5 - B5 - C6 - B5 -',
+      'A5 - F5 - C5 - F5 - A5 - G5 - F5 - C5 -',
+      'D5 - F5 - A5 - D6 - C6 - A5 - F5 - A5 -',
+      'E5 - G#5 - B5 - E6 - D6 - B5 - G#5 - B5 -',
+    ],
+    bass: [
+      'A2 - E3 - A2 - E3 - A2 - E3 - G2 - E3 -',
+      'F2 - C3 - F2 - C3 - F2 - C3 - A2 - C3 -',
+      'C3 - G2 - C3 - G2 - C3 - G2 - E3 - G2 -',
+      'G2 - D3 - G2 - D3 - G2 - D3 - B2 - D3 -',
+      'A2 - E3 - A2 - E3 - A2 - E3 - G2 - E3 -',
+      'F2 - C3 - F2 - C3 - F2 - C3 - A2 - C3 -',
+      'D3 - A2 - D3 - A2 - D3 - A2 - D3 - A2 -',
+      'E2 - B2 - E2 - B2 - E2 - B2 - G#2 - B2 -',
+    ],
+  },
+};
+
+const MUSIC_NOTE_BASE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+function musicNoteOffset(token) {
+  if (token === '-' || token === '.') return 0;
+  const m = /^([A-G])([#b]?)(-?\d)$/.exec(token);
+  if (!m) throw new Error(`SPC music: bad note "${token}"`);
+  const semi = MUSIC_NOTE_BASE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+  const midi = (parseInt(m[3], 10) + 1) * 12 + semi;
+  const idx = midi - MUSIC_LOW_MIDI;
+  if (idx < 0 || idx >= MUSIC_NOTES) throw new Error(`SPC music: note "${token}" is out of range`);
+  return 2 + idx * 2;
+}
+
+function parseBar(text) {
+  const toks = String(text).trim().split(/\s+/);
+  if (toks.length !== 16) throw new Error(`SPC music: bar has ${toks.length} steps instead of 16`);
+  return toks.map(musicNoteOffset);
+}
+
+function buildFreqTable() {
+  const bytes = new Uint8Array(2 + MUSIC_NOTES * 2);
+  for (let i = 0; i < MUSIC_NOTES; i++) {
+    const freq = 440 * Math.pow(2, (MUSIC_LOW_MIDI + i - 69) / 12);
+    const pitch = Math.max(1, Math.min(0x3FFF, Math.round((freq * 4096) / 2000)));
+    bytes[2 + i * 2] = pitch & 0xFF;
+    bytes[3 + i * 2] = (pitch >> 8) & 0xFF;
+  }
+  return bytes;
+}
+
+function buildTrack(def) {
+  if (def.lead.length !== def.bass.length) throw new Error('SPC music: lead and bass bar counts differ');
+  const out = [def.tempo & 0xFF, (def.lead.length * 16) & 0xFF];
+  for (let b = 0; b < def.lead.length; b++) {
+    const lead = parseBar(def.lead[b]);
+    const bass = parseBar(def.bass[b]);
+    for (let i = 0; i < 16; i++) out.push(lead[i], bass[i]);
+  }
+  return Uint8Array.from(out);
+}
+
+export function buildSpcBlob({ musicTrack = null } = {}) {
+  if (musicTrack && !TRACK_DEFS[musicTrack]) throw new Error(`SPC music: unknown track "${musicTrack}"`);
   const assembled = spcAssemble(SPC_SOURCE, ORIGIN);
   if (assembled.bytes.length > CODE_LIMIT - ORIGIN) {
-    throw new Error('SPC700 sound driver code does not fit in its reserved area.');
+    throw new Error('SPC700 audio driver code does not fit in its reserved area.');
   }
   const scripts = makeScripts();
   const scriptAddrs = [];
@@ -427,11 +729,13 @@ export function buildSpcBlob() {
   }
   if (cursor > SCRIPT_LIMIT) throw new Error('SPC700 sound-effect scripts are too large.');
 
-  const blob = new Uint8Array(cursor - ORIGIN);
+  const trackBytes = musicTrack ? buildTrack(TRACK_DEFS[musicTrack]) : null;
+  const end = trackBytes ? TRACK_BASE + trackBytes.length : cursor;
+  const blob = new Uint8Array(end - ORIGIN);
   const put = (addr, bytes) => blob.set(bytes, addr - ORIGIN);
   put(ORIGIN, assembled.bytes);
 
-  // Sample directory (page 4): square, pulse, square again for noise voices.
+  // Sample directory (page 6): square, pulse, square again for noise voices.
   const dir = new Uint8Array(12);
   const entry = (i, addr) => {
     dir[i * 4] = addr & 0xFF; dir[i * 4 + 1] = (addr >> 8) & 0xFF;
@@ -443,7 +747,7 @@ export function buildSpcBlob() {
   put(DIR_ADDR, dir);
 
   put(WAVE_SQUARE, brrLoop([5, 5, 5, 5, 5, 5, 5, 5, -5, -5, -5, -5, -5, -5, -5, -5]));
-  put(WAVE_PULSE, brrLoop([5, 5, 5, 5, -5, -5, -5, -5, -5, -5, -5, -5, -5, -5, -5, -5]));
+  put(WAVE_PULSE, brrLoop([6, 6, 6, 6, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2]));
 
   // Per-voice tables, indexed by effect id - 1.
   put(SRC_TBL, Uint8Array.from([0, 0, 1, 1, 0, 0]));
@@ -451,5 +755,9 @@ export function buildSpcBlob() {
   put(PTR_LO_TBL, Uint8Array.from(scriptAddrs.map(a => a & 0xFF)));
   put(PTR_HI_TBL, Uint8Array.from(scriptAddrs.map(a => (a >> 8) & 0xFF)));
   scripts.forEach((bytes, i) => put(scriptAddrs[i], Uint8Array.from(bytes)));
+  if (trackBytes) {
+    put(FREQ_TBL, buildFreqTable());
+    put(TRACK_BASE, trackBytes);
+  }
   return blob;
 }

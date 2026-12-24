@@ -25,6 +25,10 @@ export function buildShmupSource(project, asset) {
 .equ CUR_ENT      $60
 .equ CUR_PB       $62
 .equ CUR_EB       $64
+.equ BOSS_BX      $66
+.equ BOSS_BY      $68
+.equ BOSS_VX      $6A
+.equ BOSS_VY      $6C
 .equ TITLE_X      ${asset.centers.title}
 .equ PROMPT_X     ${asset.centers.prompt}
 .equ WIN_X        ${asset.centers.win}
@@ -59,6 +63,7 @@ game_init:
   lda #STATE_TITLE
   sta GAME_STATE
   jsr sfx_init
+  jsr music_play
   jsr stage_upload
   jsr load_stage
   jsr build_oam
@@ -96,6 +101,7 @@ ns2_more:
   jsr load_stage
   lda #STATE_PLAY
   sta GAME_STATE
+  jsr music_play
   jsr end_blank
   rts
 
@@ -310,6 +316,7 @@ sh_hurt_player:
   bne shp_alive
   lda #STATE_OVER
   sta GAME_STATE
+  jsr music_fade
   lda #$0000
   sta TMP_W0
   ldx #$0000
@@ -402,13 +409,17 @@ swo_motion:
   sta ENT_BASE+10,y
   lda TMP_FLAG
   cmp #$0001
-  beq swo_advance
+  bne swo_not1
+  brl swo_advance
+swo_not1:
   cmp #$0002
   beq swo_weaver
   cmp #$0003
   beq swo_tank
   cmp #$0004
   beq swo_asteroid
+  cmp #$0006
+  beq swo_boss
   lda #$0099
   sta ENT_BASE+8,y
   bra swo_advance
@@ -429,6 +440,35 @@ swo_asteroid:
   sta ENT_BASE+8,y
   lda #$0003
   sta ENT_BASE+10,y
+  bra swo_advance
+swo_boss:
+  ; 48 px wide boss centred on the marker column, clamped on screen
+  lda STAGE_WORK+2,x
+  sec
+  sbc #$0010
+  bcc swo_boss_min
+  cmp #$0008
+  bcc swo_boss_min
+  cmp #$00C9
+  bcc swo_boss_x
+  lda #$00C8
+  bra swo_boss_x
+swo_boss_min:
+  lda #$0008
+swo_boss_x:
+  xba
+  sta ENT_BASE+2,y
+  lda #$0000
+  sta ENT_BASE+4,y
+  lda #$00C0
+  sta ENT_BASE+6,y
+  lda #$0100
+  sta ENT_BASE+8,y
+  lda #$0030
+  sta ENT_BASE+10,y
+  lda #$0000
+  sta ENT_BASE+12,y
+  sta ENT_BASE+14,y
 swo_advance:
   lda WAVE_PTR
   clc
@@ -549,6 +589,288 @@ emt_store:
   rts
 
 ; ---------------------------------------------------------------------------
+; Boss
+; ---------------------------------------------------------------------------
+; Raw enemy bullet spawn: BOSS_BX/BY = position (8.8), BOSS_VX/VY = velocity.
+spawn_bullet_raw:
+  rep #$30
+  phx
+  phy
+  ldy #$0000
+sbr_find:
+  lda EB_BASE+6,y
+  beq sbr_free
+  tya
+  clc
+  adc #$0008
+  tay
+  cpy #$0080
+  bne sbr_find
+  ply
+  plx
+  rts
+sbr_free:
+  lda BOSS_BX
+  sta EB_BASE,y
+  lda BOSS_BY
+  sta EB_BASE+2,y
+  lda BOSS_VX
+  sta EB_BASE+4,y
+  lda BOSS_VY
+  sta EB_BASE+6,y
+  ply
+  plx
+  rts
+
+; Aimed bullet from the origin already loaded into BOSS_BX/BY.
+spawn_bullet_aimed:
+  rep #$20
+  lda BOSS_BX
+  xba
+  and #$00FF
+  sta TMP_W0
+  lda SH_PX
+  sec
+  sbc TMP_W0
+  sta TMP_W1
+  asl a
+  clc
+  adc TMP_W1
+  sta BOSS_VX
+  lda #$0180
+  sta BOSS_VY
+  jmp spawn_bullet_raw
+
+; Pattern 0: aimed volley from both pods and the core.
+boss_fire_aimed:
+  rep #$30
+  lda ENT_BASE+2,x
+  clc
+  adc #$0800
+  sta BOSS_BX
+  lda ENT_BASE+4,x
+  clc
+  adc #$1C00
+  sta BOSS_BY
+  jsr spawn_bullet_aimed
+  lda ENT_BASE+2,x
+  clc
+  adc #$1800
+  sta BOSS_BX
+  lda ENT_BASE+4,x
+  clc
+  adc #$1400
+  sta BOSS_BY
+  jsr spawn_bullet_aimed
+  lda ENT_BASE+2,x
+  clc
+  adc #$2800
+  sta BOSS_BX
+  lda ENT_BASE+4,x
+  clc
+  adc #$1C00
+  sta BOSS_BY
+  jsr spawn_bullet_aimed
+  rts
+
+; Pattern 1: five-way fan from the core.
+boss_fire_fan:
+  rep #$30
+  lda ENT_BASE+2,x
+  clc
+  adc #$1800
+  sta BOSS_BX
+  lda ENT_BASE+4,x
+  clc
+  adc #$1400
+  sta BOSS_BY
+  lda #$0150
+  sta BOSS_VY
+  lda #$FE00
+  sta BOSS_VX
+  jsr spawn_bullet_raw
+  lda #$FF00
+  sta BOSS_VX
+  jsr spawn_bullet_raw
+  lda #$0000
+  sta BOSS_VX
+  jsr spawn_bullet_raw
+  lda #$0100
+  sta BOSS_VX
+  jsr spawn_bullet_raw
+  lda #$0200
+  sta BOSS_VX
+  jsr spawn_bullet_raw
+  rts
+
+; Pattern 2: crossing pod volleys plus a fast centre shot.
+boss_fire_cross:
+  rep #$30
+  lda ENT_BASE+2,x
+  clc
+  adc #$0800
+  sta BOSS_BX
+  lda ENT_BASE+4,x
+  clc
+  adc #$1C00
+  sta BOSS_BY
+  lda #$FE00
+  sta BOSS_VX
+  lda #$0120
+  sta BOSS_VY
+  jsr spawn_bullet_raw
+  lda #$00C0
+  sta BOSS_VX
+  lda #$0180
+  sta BOSS_VY
+  jsr spawn_bullet_raw
+  lda ENT_BASE+2,x
+  clc
+  adc #$2800
+  sta BOSS_BX
+  lda ENT_BASE+4,x
+  clc
+  adc #$1C00
+  sta BOSS_BY
+  lda #$0200
+  sta BOSS_VX
+  lda #$0120
+  sta BOSS_VY
+  jsr spawn_bullet_raw
+  lda #$FF40
+  sta BOSS_VX
+  lda #$0180
+  sta BOSS_VY
+  jsr spawn_bullet_raw
+  lda ENT_BASE+2,x
+  clc
+  adc #$1800
+  sta BOSS_BX
+  lda ENT_BASE+4,x
+  clc
+  adc #$1400
+  sta BOSS_BY
+  lda #$0000
+  sta BOSS_VX
+  lda #$0280
+  sta BOSS_VY
+  jsr spawn_bullet_raw
+  rts
+
+; Boss body (48x32) overlap with the ship: A16 = 1 when touching.
+boss_touch_player:
+  rep #$20
+  lda ENT_BASE+2,x
+  xba
+  and #$00FF
+  clc
+  adc #$0010
+  sec
+  sbc SH_PX
+  bcs btp_x_pos
+  eor #$FFFF
+  inc a
+btp_x_pos:
+  cmp #$001E
+  bcs btp_no
+  lda ENT_BASE+4,x
+  xba
+  and #$00FF
+  clc
+  adc #$0008
+  sec
+  sbc SH_PY
+  bcs btp_y_pos
+  eor #$FFFF
+  inc a
+btp_y_pos:
+  cmp #$0018
+  bcs btp_no
+  lda #$0001
+  rts
+btp_no:
+  lda #$0000
+  rts
+
+update_boss:
+  rep #$30
+  ; descend from the top to the hover line (24 px)
+  lda ENT_BASE+8,x
+  beq ub_hover
+  lda ENT_BASE+4,x
+  clc
+  adc ENT_BASE+8,x
+  sta ENT_BASE+4,x
+  cmp #$1800
+  bcs ub_reached
+  brl ub_touch
+ub_reached:
+  lda #$1800
+  sta ENT_BASE+4,x
+  lda #$0000
+  sta ENT_BASE+8,x
+  bra ub_attack
+ub_hover:
+  ; sweep left and right between x = 8 and x = 200
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  cmp #$0800
+  bcs ub_chk_r
+  lda #$0800
+  sta ENT_BASE+2,x
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+  bra ub_attack
+ub_chk_r:
+  cmp #$C800
+  bcc ub_store_x
+  lda #$C800
+  sta ENT_BASE+2,x
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+  bra ub_attack
+ub_store_x:
+  sta ENT_BASE+2,x
+ub_attack:
+  lda ENT_BASE+12,x
+  inc a
+  cmp #$0036
+  bcc ub_store_tmr
+  lda #$0000
+  sta ENT_BASE+12,x
+  lda ENT_BASE+14,x
+  beq ub_pat0
+  cmp #$0001
+  beq ub_pat1
+  jsr boss_fire_cross
+  lda #$0000
+  sta ENT_BASE+14,x
+  bra ub_touch
+ub_pat0:
+  jsr boss_fire_aimed
+  lda #$0001
+  sta ENT_BASE+14,x
+  bra ub_touch
+ub_pat1:
+  jsr boss_fire_fan
+  lda #$0002
+  sta ENT_BASE+14,x
+  bra ub_touch
+ub_store_tmr:
+  sta ENT_BASE+12,x
+ub_touch:
+  jsr boss_touch_player
+  beq ub_done
+  jsr sh_hurt_player
+ub_done:
+  rts
+
+; ---------------------------------------------------------------------------
 ; Collision helpers (fixed-point 8.8)
 ; ---------------------------------------------------------------------------
 ; ent_touch_player_sh: X = entity offset -> A16 = 1 when overlapping the ship.
@@ -640,6 +962,10 @@ ebhp_no:
 ; pb_hits_entity: X = entity offset, CUR_PB = bullet offset -> A16 = 1 on hit.
 pb_hits_entity:
   rep #$20
+  lda ENT_BASE,x
+  and #$00FF
+  cmp #$0006
+  beq pbh_boss
   ldy CUR_PB
   lda PB_BASE,y
   clc
@@ -684,6 +1010,52 @@ pbh_y_ok:
 pbh_no:
   lda #$0000
   rts
+pbh_boss:
+  ; the boss is 48x32: hit anywhere on its body
+  ldy CUR_PB
+  lda PB_BASE,y
+  clc
+  adc #$0400
+  sta TMP_W0
+  lda ENT_BASE+2,x
+  clc
+  adc #$1800
+  sta TMP_W1
+  lda TMP_W0
+  sec
+  sbc TMP_W1
+  cmp #$1C00
+  bcc pbhb_x_ok
+  lda TMP_W1
+  sec
+  sbc TMP_W0
+  cmp #$1C00
+  bcs pbhb_no
+pbhb_x_ok:
+  lda PB_BASE+2,y
+  clc
+  adc #$0400
+  sta TMP_W0
+  lda ENT_BASE+4,x
+  clc
+  adc #$1000
+  sta TMP_W1
+  lda TMP_W0
+  sec
+  sbc TMP_W1
+  cmp #$1400
+  bcc pbhb_y_ok
+  lda TMP_W1
+  sec
+  sbc TMP_W0
+  cmp #$1400
+  bcs pbhb_no
+pbhb_y_ok:
+  lda #$0001
+  rts
+pbhb_no:
+  lda #$0000
+  rts
 
 ; damage_entity: X = entity offset. Applies one hit and awards score on kill.
 damage_entity:
@@ -718,6 +1090,11 @@ de_not3:
   lda #$0050
   bra de_score
 de_not4:
+  cmp #$0006
+  bne de_not6
+  lda #$5000
+  bra de_score
+de_not6:
   lda #$0500
 de_score:
   jsr add_score
@@ -853,8 +1230,13 @@ update_one_enemy:
   beq uoe2_tank
   cmp #$0005
   beq uoe2_powerup
+  cmp #$0006
+  beq uoe2_boss
   jsr entity_move_y
   bra uoe2_after_move
+uoe2_boss:
+  jsr update_boss
+  rts
 uoe2_weaver:
   jsr entity_move_weaver
   bra uoe2_after_move
@@ -961,6 +1343,12 @@ gu_other:
   lda GAME_STATE
   cmp #STATE_WIN
   beq gu_next
+  cmp #STATE_TITLE
+  beq gu_restart
+  jsr start_game
+  jsr music_play
+  rts
+gu_restart:
   jsr start_game
   rts
 gu_next:
@@ -995,6 +1383,10 @@ up_fired:
   lda STAGE_SCROLL
   cmp #STAGE_END
   bcc up_done
+  ldx WAVE_PTR
+  lda STAGE_WORK,x
+  and #$00FF
+  bne up_done
   jsr count_enemies
   cmp #$0000
   bne up_done
@@ -1004,6 +1396,7 @@ up_fired:
   jsr sfx_play
   lda #STATE_WIN
   sta GAME_STATE
+  jsr music_fade
 up_done:
   rts
 
@@ -1027,6 +1420,7 @@ dss_visible:
   sta SPR_Y
   lda #$0000
   sta SPR_TILE
+  lda #$0030            ; OAM priority 3 so sprites draw in front of BG1
   sta SPR_ATTR
   jsr add_spr16
   rep #$20
@@ -1042,6 +1436,8 @@ dws_ent_loop:
   lda ENT_BASE,x
   and #$00FF
   beq dws_ent_next
+  cmp #$0006
+  beq dws_ent_boss
   lda ENT_BASE+2,x
   xba
   and #$00FF
@@ -1058,9 +1454,13 @@ dws_ent_loop:
   lda spr_tile_tbl,y
   sta SPR_TILE
   rep #$20
-  lda #$0000
+  lda #$0030            ; OAM priority 3 so sprites draw in front of BG1
   sta SPR_ATTR
   jsr add_spr16
+  rep #$20
+  bra dws_ent_next
+dws_ent_boss:
+  jsr draw_boss_parts
   rep #$20
 dws_ent_next:
   txa
@@ -1084,7 +1484,7 @@ dws_pb_loop:
   sta SPR_Y
   lda #$0032
   sta SPR_TILE
-  lda #$0001
+  lda #$0031            ; priority 3, font page bit
   sta SPR_ATTR
   jsr add_spr8
   rep #$20
@@ -1110,7 +1510,7 @@ dws_eb_loop:
   sta SPR_Y
   lda #$0033
   sta SPR_TILE
-  lda #$0001
+  lda #$0031            ; priority 3, font page bit
   sta SPR_ATTR
   jsr add_spr8
   rep #$20
@@ -1121,6 +1521,139 @@ dws_eb_next:
   tax
   cpx #$0080
   bne dws_eb_loop
+  rts
+
+; Draw the 48x32 multi-part boss: core, mirrored wings and two cannon pods.
+draw_boss_parts:
+  rep #$30
+  lda ENT_BASE+2,x
+  xba
+  and #$00FF
+  sta TMP_W0
+  lda ENT_BASE+4,x
+  xba
+  and #$00FF
+  sta TMP_W1
+  lda spr_tile_tbl+6
+  and #$00FF
+  sta TMP_W2
+  lda spr_tile_tbl+7
+  and #$00FF
+  sta TMP_W3
+  lda spr_tile_tbl+8
+  and #$00FF
+  sta TMP_W4
+  ; left wing (flipped)
+  lda TMP_W0
+  sta SPR_X
+  lda TMP_W1
+  sta SPR_Y
+  lda TMP_W3
+  sta SPR_TILE
+  lda #$0070
+  sta SPR_ATTR
+  jsr add_spr16
+  ; core
+  lda TMP_W0
+  clc
+  adc #$0010
+  sta SPR_X
+  lda TMP_W1
+  sta SPR_Y
+  lda TMP_W2
+  sta SPR_TILE
+  lda #$0030
+  sta SPR_ATTR
+  jsr add_spr16
+  ; right wing
+  lda TMP_W0
+  clc
+  adc #$0020
+  sta SPR_X
+  lda TMP_W1
+  sta SPR_Y
+  lda TMP_W3
+  sta SPR_TILE
+  lda #$0030
+  sta SPR_ATTR
+  jsr add_spr16
+  ; left pod (flipped)
+  lda TMP_W0
+  sta SPR_X
+  lda TMP_W1
+  clc
+  adc #$0010
+  sta SPR_Y
+  lda TMP_W4
+  sta SPR_TILE
+  lda #$0070
+  sta SPR_ATTR
+  jsr add_spr16
+  ; right pod
+  lda TMP_W0
+  clc
+  adc #$0020
+  sta SPR_X
+  lda TMP_W1
+  clc
+  adc #$0010
+  sta SPR_Y
+  lda TMP_W4
+  sta SPR_TILE
+  lda #$0030
+  sta SPR_ATTR
+  jsr add_spr16
+  rep #$20
+  rts
+
+; Boss health bar: 12 segments at the top centre while the boss is alive.
+draw_boss_bar:
+  rep #$30
+  lda GAME_STATE
+  cmp #STATE_PLAY
+  bne dbb_done
+  ldx #$0000
+dbb_find:
+  lda ENT_BASE,x
+  and #$00FF
+  cmp #$0006
+  beq dbb_found
+  txa
+  clc
+  adc #$0010
+  tax
+  cpx #$0200
+  bne dbb_find
+  rts
+dbb_found:
+  lda ENT_BASE+10,x
+  lsr a
+  lsr a
+  sta TMP_W0
+  lda #$0050
+  sta SPR_X
+  lda #$0008
+  sta SPR_Y
+  ldy #$0000
+dbb_loop:
+  lda TMP_W0
+  beq dbb_empty
+  dec a
+  sta TMP_W0
+  lda #52
+  bra dbb_tile
+dbb_empty:
+  lda #53
+dbb_tile:
+  sta SPR_TILE
+  lda #$0031
+  sta SPR_ATTR
+  jsr add_spr8
+  rep #$30
+  iny
+  cpy #$000C
+  bne dbb_loop
+dbb_done:
   rts
 
 draw_title_text:
@@ -1164,6 +1697,7 @@ bo2_not_end:
   brl bo2_over
 bo2_not_over:
   jsr draw_hud
+  jsr draw_boss_bar
   jsr draw_world_sh
   rep #$20
   rts
@@ -1246,7 +1780,7 @@ bo2_end:
     uploads,
     buildInitTail(),
     COMMON_ROUTINES,
-    buildSfxRoutines(asset.sfxEnabled, asset.sfxBlob ? asset.sfxBlob.length : 0),
+    buildSfxRoutines(asset.sfxEnabled, asset.musicEnabled, asset.sfxBlob ? asset.sfxBlob.length : 0),
     src,
     COMMON_DATA,
     buildSfxData(asset.sfxBlob),
@@ -1257,7 +1791,7 @@ bo2_end:
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
-    'ent_spr_tbl_sh:', '  .byte $00,$01,$02,$03,$05,$04',
+    'ent_spr_tbl_sh:', '  .byte $00,$01,$02,$03,$05,$04,$06',
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
     `msg_win: .byte ${asset.messages.win.join(',')}`,

@@ -9,7 +9,7 @@ Everything runs client-side and saves locally in the browser. No build step, no 
 1. Open `index.html` (or tap **Run** in FreeMilk, or launch the Windows desktop app).
 2. Tap **Test Play Game** on the home screen to jump straight into the sample cartridge in the browser emulator, or **Test Play** in the editor to test the game you are working on.
 3. Pick **Platformer** or **Space Shooter** — each starts with a complete playable sample game.
-4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 10), duplicate, reorder and delete stages and to switch between them. Use **Art** to repaint any tile, sprite or palette colour. Use **Settings** to change the project name, in-game title and starting hearts.
+4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 10), duplicate, reorder and delete stages and to switch between them. Use **Art** to repaint any tile, sprite or palette colour. Use **Settings** to change the project name, in-game title, starting hearts, sound effects and music.
 5. **Export ROM** — download the `.sfc` file or tap **Test in browser** to run it in an EmulatorJS-powered snes9x core (needs an internet connection on first launch).
 
 Saved games live in `localStorage`. Edits are saved automatically.
@@ -40,7 +40,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - **Display:** 256×224, 60 Hz, BG Mode 1 with 16×16 background tiles (4bpp, 16 colours), 4bpp 16×16 OAM sprites and an 8×8 font for the HUD/messages.
 - **Engine:** A custom 65816 program assembled at export time by the built-in two-pass assembler (`js/snes/assembler.js`). It handles PPU/DMA uploads, VBlank NMI, manual controller polling, fixed-point physics, tile collision, enemies, collisions, scoring (BCD), HUD sprites and title/win/ending/game-over screens.
 - **Stages:** Each project can hold **up to 10 full stages**. Every stage's tilemap, collision map and spawn/wave table are packed into LoROM banks 1+ and streamed in when the stage loads, so bank 0 stays free for the engine.
-- **Sound effects:** A compact SPC700 driver (assembled at export time in `js/snes/spc.js`) is uploaded to the APU at boot. It plays short 16-bit-style effects on the S-DSP: jump, stomp, coin pickup, shots, enemy hits and stage clear. The **Sound effects** toggle in Settings turns the driver on or off for the exported ROM (when off, the upload and SFX data are left out of the cartridge entirely).
+- **Sound effects and music:** A compact SPC700 driver (assembled at export time in `js/snes/spc.js`) is uploaded to the APU at boot. It plays short 16-bit-style effects on the S-DSP (jump, stomp, coin pickup, shots, enemy hits and stage clear) and one looping chiptune background track per game type using two dedicated music voices. **Sound effects** and **Music** can each be turned off in Settings for the exported ROM (when both are off, the upload and APU data are left out of the cartridge entirely).
 
 ### Platformer engine
 
@@ -59,11 +59,12 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - Wave markers are placed on a 16×16 grid: columns choose horizontal position, rows choose the moment (96 px ≈ 1.6 s per row). Up to 48 wave records + 32 active enemies.
 - Enemies: Scout (straight, 100 pts), Weaver (zig-zags and bounces, 150 pts), Tank (5 HP, fires aimed shots, 300 pts), Asteroid (3 HP, 50 pts), Power-Up (collect for +1 heart and 500 pts).
 - Enemy bullets (16 slots), invulnerability frames, hit feedback, HUD score/hearts, Game Over and Mission Complete screens (+5000).
+- **Boss battle:** Paint a Boss marker on the last wave row (the editor snaps it there, one per stage). The 48×32 multi-part boss glides in with a 48-hit health bar, cycles three attack patterns and awards a big 5000-point reward. Mission Complete only triggers once the boss is destroyed and every wave has spawned.
 - Mission Complete loads the next stage with its own starfield and waves, carrying score; after the final stage an **ALL CLEAR!** ending plays.
 
 ## Current limits
 
-- Audio: short sound effects are included; there is no music track or SPC700 music engine yet.
+- Audio: sound effects and one looping chiptune track per game type are included; music starts on the title screen and fades out on Game Over or stage clear.
 - Up to 10 stages per project; fixed grid sizes (no scrolling level editor beyond the 1024 px platformer width or the 16×16 shmup pattern).
 - One shared 16-colour background palette and one shared 16-colour sprite palette per project.
 - In-browser play loads EmulatorJS from its CDN, so it needs a connection the first time; downloaded `.sfc` files work offline in any SNES emulator.
@@ -86,7 +87,7 @@ js/art.js             Default palettes, procedural pixel art, starter games
 js/font.js            5×7 bitmap font shared by previews and SNES text
 js/render.js          Canvas preview and pixel-editor drawing helpers
 js/snes/assembler.js  Two-pass 65816 assembler (label resolution, branches)
-js/snes/spc.js        SPC700 sound-effect driver, BRR waveforms and SFX scripts
+js/snes/spc.js        SPC700 sound-effect and music driver, BRR waveforms, tracks and SFX scripts
 js/snes/encode.js     Tile/sprite/4bpp/tilemap/palette/font encoders
 js/snes/common.js     Shared 65816 runtime: PPU setup, DMA, input, OAM, HUD
 js/snes/platformer.js Platformer engine source generator

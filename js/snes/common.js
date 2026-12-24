@@ -46,6 +46,7 @@ export const COMMON_DEFS = `
 .equ BRIGHT     $70
 .equ SFX_TOGGLE $72
 .equ APU_TICK   $74
+.equ MUSIC_TOGGLE $76
 
 ; ---- WRAM buffers ----
 .equ OAM_BUF    $0200
@@ -86,6 +87,10 @@ export const COMMON_DEFS = `
 .equ SFX_SHOT   4
 .equ SFX_HIT    5
 .equ SFX_CLEAR  6
+
+; ---- Music commands (APU port 3, $2143) ----
+.equ MUSIC_CMD_START 1
+.equ MUSIC_CMD_FADE  2
 `;
 
 export function uploadVramSeq(label, vramWord, byteLen) {
@@ -505,7 +510,7 @@ add_spr16_done:
 ; draw_text: draws a 0xFF-terminated tile-index string at TXT_X/TXT_Y.
 draw_text:
   rep #$30
-  lda #$0001
+  lda #$0031            ; priority 3 (front of BG), palette 0, font page bit
   sta SPR_ATTR
   lda TXT_X
   sta SPR_X
@@ -553,7 +558,7 @@ draw_hud:
   rep #$30
   lda #$0008
   sta SPR_Y
-  lda #$0001
+  lda #$0031            ; priority 3, font page bit
   sta SPR_ATTR
   lda #$0008
   sta SPR_X
@@ -586,7 +591,7 @@ hud_score_loop:
   sta SPR_Y
   lda #$${HEART_GLYPH.toString(16).padStart(2, '0')}
   sta SPR_TILE
-  lda #$0001
+  lda #$0031            ; priority 3, font page bit
   sta SPR_ATTR
   jsr add_spr8
   rep #$20
@@ -607,27 +612,73 @@ bitmask_tbl:
 `;
 
 // ---------------------------------------------------------------------------
-// Sound effects: 65816 side of the SPC700 driver.
-// When disabled on export, the three entry points collapse to RTS stubs and
+// Sound effects and music: 65816 side of the SPC700 driver.
+// When both are disabled on export, the entry points collapse to RTS stubs and
 // no APU data is included in the ROM.
 // ---------------------------------------------------------------------------
-export function buildSfxRoutines(enabled, blobLength) {
-  if (!enabled) {
+export function buildSfxRoutines(sfxEnabled, musicEnabled, blobLength) {
+  if (!sfxEnabled && !musicEnabled) {
     return `
-; ---- Sound effects disabled ----
+; ---- Audio disabled ----
 sfx_init:
 sfx_play:
 sfx_tick:
+music_play:
+music_fade:
   rts
 `;
   }
+  const sfxPlay = sfxEnabled ? `
+; A16 = effect id (1..6). Toggles bit 7 so repeats are always seen as new.
+sfx_play:
+  sep #$20
+  sta TMP_W0
+  lda SFX_TOGGLE
+  eor #$80
+  sta SFX_TOGGLE
+  ora TMP_W0
+  sta $2140
+  rep #$20
+  rts
+` : `
+sfx_play:
+  rts
+`;
+  const musicControl = musicEnabled ? `
+; Starts the looping chiptune track from the top (port 3).
+music_play:
+  sep #$20
+  lda MUSIC_TOGGLE
+  eor #$80
+  sta MUSIC_TOGGLE
+  ora #MUSIC_CMD_START
+  sta $2143
+  rep #$20
+  rts
+
+; Fades the music out over about half a second.
+music_fade:
+  sep #$20
+  lda MUSIC_TOGGLE
+  eor #$80
+  sta MUSIC_TOGGLE
+  ora #MUSIC_CMD_FADE
+  sta $2143
+  rep #$20
+  rts
+` : `
+music_play:
+music_fade:
+  rts
+`;
   return `
-; ---- SPC700 sound-effect upload, trigger and frame tick ----
+; ---- SPC700 audio upload, trigger and frame tick ----
 sfx_init:
   rep #$30
   sep #$20
   lda #$00
   sta SFX_TOGGLE
+  sta MUSIC_TOGGLE
   sta APU_TICK
   rep #$20
 sfx_wait_bbaa:
@@ -687,20 +738,8 @@ sfx_wait_drv:
 sfx_drv_ok:
   rep #$30
   rts
-
-; A16 = effect id (1..6). Toggles bit 7 so repeats are always seen as new.
-sfx_play:
-  sep #$20
-  sta TMP_W0
-  lda SFX_TOGGLE
-  eor #$80
-  sta SFX_TOGGLE
-  ora TMP_W0
-  sta $2140
-  rep #$20
-  rts
-
-; Called every frame from NMI: advances the SPC700 effect sequencer.
+${sfxPlay}${musicControl}
+; Called every frame from NMI: advances the SPC700 effect and music sequencers.
 sfx_tick:
   sep #$20
   inc APU_TICK
