@@ -36,8 +36,15 @@ export function buildPlatformerSource(project, asset) {
 .equ STREAM_COL $80
 .equ STREAM_TMP $82
 .equ PROJ_BASE  $07C0
-.equ COL_BUF    $0A00
+.equ COL_BUF    $0840
+.equ REBUILD_BUF $0900
 .equ CLOUD_BUF  $1F00
+.equ REBUILD_PHASE $84
+.equ RBD_FIRST  $86
+.equ RBD_VT     $88
+.equ RBD_LEFT   $8A
+.equ RBD_PTR    $8C
+.equ RBD_CNT    $8E
 .equ TITLE_X    ${asset.centers.title}
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
@@ -67,6 +74,7 @@ game_init:
   sta PREV_W
   sta NEW_W
   sta STAGE_NUM
+  sta REBUILD_PHASE
   lda #$000F
   sta BRIGHT
   lda #STATE_TITLE
@@ -217,6 +225,8 @@ stream_load_col:
   sta $2116
   lda DMA_VRAM+1
   sta $2117
+  lda #$00
+  xba                  ; clear the hidden high byte so TAY gives a 16-bit table offset
   ldx #$0000
 slc_row_loop:
   lda COL_BUF,x
@@ -268,6 +278,24 @@ sr_loop:
 ; tile boundary, keeping the visible columns and plenty of look-ahead loaded.
 vblank_stream:
   rep #$30
+  lda REBUILD_PHASE
+  beq vs_slide
+  cmp #$0001
+  beq vs_flush_a
+  cmp #$0003
+  beq vs_flush_b
+  rts
+vs_flush_a:
+  jsr flush_batch_a
+  lda #$0002
+  sta REBUILD_PHASE
+  rts
+vs_flush_b:
+  jsr flush_batch_b
+  lda #$0000
+  sta REBUILD_PHASE
+  rts
+vs_slide:
   lda CAM_X
   lsr a
   lsr a
@@ -301,6 +329,265 @@ vs_left:
   sta STREAM_FIRST
   jsr stream_load_col
 vs_done:
+  rts
+
+; ---------------------------------------------------------------------------
+; Screen-on ring rebuild (used after losing a life).
+
+; Losing a life used to force-blank the screen while stream_rebuild rewrote the
+; whole ring, which flashed. Instead the 16 visible columns are staged in WRAM
+; as BG map words during the respawn frame, then copied into their VRAM ring
+; slots by DMA inside the next vblank (and the 16 margin columns one frame
+; later), so the display is never blanked while respawning.
+; REBUILD_BUF ($0900-$0AFF) reuses STAGE_WORK once the stage has been loaded.
+; ---------------------------------------------------------------------------
+; Stage one map column into RBD_PTR as 16 BG map words (32 bytes, little-endian).
+; Inputs: A16 = global tile column, RBD_PTR = WRAM destination. Preserves X, Y.
+stage_column:
+  rep #$30
+  phx
+  phy
+  sta TMP_W2
+  asl a
+  asl a
+  asl a
+  asl a
+  clc
+  adc STAGE_PTR
+  sta DMA_SRC
+  sep #$20
+  lda STAGE_BANK
+  sta DMA_SRC+2
+  rep #$20
+  lda #$0010
+  sta DMA_LEN
+  lda #COL_BUF
+  sta TMP_W0
+  jsr copy_to_wram
+  rep #$30
+  ldx #$0000
+  ldy #$0000
+scv_loop:
+  phy
+  lda COL_BUF,x
+  and #$00FF
+  asl a
+  tay
+  lda tile_word_tbl,y
+  ply
+  sta (RBD_PTR),y
+  iny
+  iny
+  inx
+  cpx #$0010
+  bne scv_loop
+  rep #$30
+  ply
+  plx
+  rts
+
+; DMA the 32 staged bytes at RBD_PTR into the VRAM ring slot of column A16.
+; VMAIN=$81 steps VMADD by 32 words after each high-byte write, so the 16 words
+; land down one tilemap column. Preserves X, Y.
+vram_dma_col:
+  rep #$30
+  phx
+  and #$001F
+  clc
+  adc #$2000
+  sta DMA_VRAM
+  sep #$20
+  lda #$81
+  sta $2115
+  lda DMA_VRAM
+  sta $2116
+  lda DMA_VRAM+1
+  sta $2117
+  lda #$01
+  sta $4300
+  lda #$18
+  sta $4301
+  lda RBD_PTR
+  sta $4302
+  lda RBD_PTR+1
+  sta $4303
+  lda #$00
+  sta $4304
+  lda #$20
+  sta $4305
+  lda #$00
+  sta $4306
+  lda #$01
+  sta $420B
+  rep #$30
+  plx
+  rts
+
+; Stage the 16 visible columns into REBUILD_BUF and arm the rebuild. Runs in
+; the respawn frame while the screen stays on.
+rebuild_begin:
+  rep #$30
+  lda CAM_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sec
+  sbc #$0008
+  bcs rb_pos
+  lda #$0000
+rb_pos:
+  cmp #$0121
+  bcc rb_clamped
+  lda #$0120
+rb_clamped:
+  sta STREAM_FIRST
+  sta RBD_FIRST
+  lda CAM_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  cmp #$0131
+  bcc rb_vt
+  lda #$0130
+rb_vt:
+  sta RBD_VT
+  sec
+  sbc RBD_FIRST
+  sta RBD_LEFT
+  lda #REBUILD_BUF
+  sta RBD_PTR
+  lda RBD_VT
+  sta STREAM_COL
+  lda #$0010
+  sta RBD_CNT
+rbb_loop:
+  lda STREAM_COL
+  jsr stage_column
+  inc STREAM_COL
+  lda RBD_PTR
+  clc
+  adc #$0020
+  sta RBD_PTR
+  dec RBD_CNT
+  bne rbb_loop
+  lda #$0001
+  sta REBUILD_PHASE
+  rts
+
+; Flush the 16 visible columns staged by rebuild_begin (called in vblank).
+flush_batch_a:
+  rep #$30
+  lda #REBUILD_BUF
+  sta RBD_PTR
+  lda RBD_VT
+  sta STREAM_COL
+  lda #$0010
+  sta RBD_CNT
+fba_loop:
+  lda STREAM_COL
+  jsr vram_dma_col
+  inc STREAM_COL
+  lda RBD_PTR
+  clc
+  adc #$0020
+  sta RBD_PTR
+  dec RBD_CNT
+  bne fba_loop
+  rts
+
+; Stage the 16 margin columns of the ring window (left margin RBD_FIRST..VT-1
+; then right margin VT+16..FIRST+31). Runs during active display, no VRAM access.
+rebuild_stage_b:
+  rep #$30
+  lda #REBUILD_BUF
+  sta RBD_PTR
+  lda RBD_FIRST
+  sta STREAM_COL
+  lda RBD_LEFT
+  sta RBD_CNT
+rsb_left:
+  lda RBD_CNT
+  beq rsb_right_init
+  lda STREAM_COL
+  jsr stage_column
+  inc STREAM_COL
+  lda RBD_PTR
+  clc
+  adc #$0020
+  sta RBD_PTR
+  dec RBD_CNT
+  bra rsb_left
+rsb_right_init:
+  lda RBD_VT
+  clc
+  adc #$0010
+  sta STREAM_COL
+  lda #$0010
+  sec
+  sbc RBD_LEFT
+  sta RBD_CNT
+rsb_right:
+  lda RBD_CNT
+  beq rsb_done
+  lda STREAM_COL
+  jsr stage_column
+  inc STREAM_COL
+  lda RBD_PTR
+  clc
+  adc #$0020
+  sta RBD_PTR
+  dec RBD_CNT
+  bra rsb_right
+rsb_done:
+  lda #$0003
+  sta REBUILD_PHASE
+  rts
+
+; Flush the 16 margin columns staged by rebuild_stage_b (called in vblank).
+flush_batch_b:
+  rep #$30
+  lda #REBUILD_BUF
+  sta RBD_PTR
+  lda RBD_FIRST
+  sta STREAM_COL
+  lda RBD_LEFT
+  sta RBD_CNT
+fbb_left:
+  lda RBD_CNT
+  beq fbb_right_init
+  lda STREAM_COL
+  jsr vram_dma_col
+  inc STREAM_COL
+  lda RBD_PTR
+  clc
+  adc #$0020
+  sta RBD_PTR
+  dec RBD_CNT
+  bra fbb_left
+fbb_right_init:
+  lda RBD_VT
+  clc
+  adc #$0010
+  sta STREAM_COL
+  lda #$0010
+  sec
+  sbc RBD_LEFT
+  sta RBD_CNT
+fbb_right:
+  lda RBD_CNT
+  beq fbb_done
+  lda STREAM_COL
+  jsr vram_dma_col
+  inc STREAM_COL
+  lda RBD_PTR
+  clc
+  adc #$0020
+  sta RBD_PTR
+  dec RBD_CNT
+  bra fbb_right
+fbb_done:
   rts
 
 ; Load entities and reset the player at the Start marker.
@@ -415,6 +702,8 @@ pl_spawn_done:
   sta PL_FACING
   jsr update_camera
   jsr stream_rebuild
+  lda #$0000
+  sta REBUILD_PHASE
   rts
 
 ; Configure a moving platform entity from its packed extra word:
@@ -1077,9 +1366,7 @@ hp_respawn:
   sta PL_VY
   sta PL_GROUND
   jsr update_camera
-  jsr begin_blank
-  jsr stream_rebuild
-  jsr end_blank
+  jsr rebuild_begin
 hp_done:
   rts
 
@@ -1759,11 +2046,11 @@ dw_draw_player:
   sta SPR_Y
   lda #$0000
   sta SPR_TILE
-  lda #$0020            ; OAM priority 2 so sprites draw in front of terrain
+  lda #$0030            ; OAM priority 3: in front of high-priority terrain and clouds
   sta SPR_ATTR
   lda PL_FACING
   beq dw_attr_ready
-  lda #$0060            ; priority 2 + horizontal flip
+  lda #$0070            ; priority 3 + horizontal flip
   sta SPR_ATTR
 dw_attr_ready:
   jsr add_spr16
@@ -1797,7 +2084,7 @@ dw_ent_loop:
   lda spr_tile_tbl,y
   sta SPR_TILE
   rep #$20
-  lda #$0020            ; OAM priority 2
+  lda #$0030            ; OAM priority 3
   sta SPR_ATTR
   lda ENT_BASE,x
   and #$00FF
@@ -1806,7 +2093,7 @@ dw_ent_loop:
   lda ENT_BASE+14,x
   and #$0003
   bne dw_ent_attr_ready
-  lda #$0060            ; left-facing turret
+  lda #$0070            ; left-facing turret
   sta SPR_ATTR
 dw_ent_attr_ready:
   jsr add_spr16
@@ -1837,7 +2124,7 @@ dw_proj_loop:
   sta SPR_Y
   lda #$0033
   sta SPR_TILE
-  lda #$0021
+  lda #$0031
   sta SPR_ATTR
   jsr add_spr8
   rep #$20
@@ -1869,7 +2156,7 @@ dc_loop:
   sta SPR_Y
   lda #CLOUD_SPR_TILE
   sta SPR_TILE
-  lda #$0030            ; priority 3: behind terrain, in front of sky and hills
+  lda #$0020            ; priority 2: behind terrain and hero, in front of sky and hills
   sta SPR_ATTR
   jsr add_spr16
   rep #$20
@@ -1884,6 +2171,11 @@ dc_done:
 
 build_oam:
   rep #$30
+  lda REBUILD_PHASE
+  cmp #$0002
+  bne bo_no_stage_b
+  jsr rebuild_stage_b
+bo_no_stage_b:
   jsr reset_oam
   jsr update_camera
   jsr draw_clouds

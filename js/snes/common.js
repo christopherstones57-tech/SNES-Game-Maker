@@ -514,7 +514,7 @@ add_spr16_done:
 ; draw_text: draws a 0xFF-terminated tile-index string at TXT_X/TXT_Y.
 draw_text:
   rep #$30
-  lda #$0021            ; priority 2 (front of high-priority tiles), font page bit
+  lda #$0031            ; priority 3 (front of BG), palette 0, font page bit
   sta SPR_ATTR
   lda TXT_X
   sta SPR_X
@@ -562,7 +562,7 @@ draw_hud:
   rep #$30
   lda #$0008
   sta SPR_Y
-  lda #$0021            ; priority 2, font page bit
+  lda #$0031            ; priority 3, font page bit
   sta SPR_ATTR
   lda #$0008
   sta SPR_X
@@ -595,7 +595,7 @@ hud_score_loop:
   sta SPR_Y
   lda #$${HEART_GLYPH.toString(16).padStart(2, '0')}
   sta SPR_TILE
-  lda #$0021            ; priority 2, font page bit
+  lda #$0031            ; priority 3, font page bit
   sta SPR_ATTR
   jsr add_spr8
   rep #$20
