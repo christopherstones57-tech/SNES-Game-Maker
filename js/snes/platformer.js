@@ -2186,19 +2186,40 @@ dw_proj_next:
   rts
 
 ; Drift the placed Moving Cloud blocks across the sky as background sprites.
+; Each cloud stays anchored to the stage, drifts slowly left with the wind and
+; is only drawn while its world position is inside the camera window.
 draw_clouds:
   rep #$30
+  lda FRAME_W
+  lsr a
+  lsr a
+dc_drift:
+  cmp #$1500            ; wrap drift over the stage width + one screen (wraps stay off-screen)
+  bcc dc_drift_ok
+  sec
+  sbc #$1500
+  bra dc_drift
+dc_drift_ok:
+  sta TMP_W0
   ldx #$0000
 dc_loop:
   lda CLOUD_BUF,x
   cmp #$FFFF
   beq dc_done
-  lda FRAME_W
-  lsr a
-  lsr a
+  sec
+  sbc TMP_W0
+  bcs dc_x_ready
   clc
-  adc CLOUD_BUF,x
-  and #$00FF
+  adc #$1500
+dc_x_ready:
+  cmp #$1400            ; nothing is painted past the stage's right edge
+  bcs dc_next
+  cmp CAM_X
+  bcc dc_next
+  sec
+  sbc CAM_X
+  cmp #$0100
+  bcs dc_next
   sta SPR_X
   lda CLOUD_BUF+2,x
   sta SPR_Y
@@ -2208,6 +2229,7 @@ dc_loop:
   sta SPR_ATTR
   jsr add_spr16
   rep #$20
+dc_next:
   inx
   inx
   inx
