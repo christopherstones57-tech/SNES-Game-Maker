@@ -1,6 +1,7 @@
 // Shared 65816 runtime: PPU setup, DMA helpers, input, OAM builders, HUD and score.
 
 import { HEART_GLYPH } from '../font.js';
+import { dataLines } from './encode.js';
 
 export const COMMON_DEFS = `
 ; ---- Direct page variables (word aligned) ----
@@ -43,6 +44,8 @@ export const COMMON_DEFS = `
 .equ PAD_WARM   $4E
 .equ STAGE_NUM  $6E
 .equ BRIGHT     $70
+.equ SFX_TOGGLE $72
+.equ APU_TICK   $74
 
 ; ---- WRAM buffers ----
 .equ OAM_BUF    $0200
@@ -75,6 +78,14 @@ export const COMMON_DEFS = `
 .equ STATE_OVER   2
 .equ STATE_TITLE  3
 .equ STATE_END    4
+
+; ---- Sound effect ids (APU command bytes) ----
+.equ SFX_JUMP   1
+.equ SFX_STOMP  2
+.equ SFX_COIN   3
+.equ SFX_SHOT   4
+.equ SFX_HIT    5
+.equ SFX_CLEAR  6
 `;
 
 export function uploadVramSeq(label, vramWord, byteLen) {
@@ -273,6 +284,7 @@ nmi:
   jsr nmi_upload
   jsr read_pad
   rep #$20
+  jsr sfx_tick
   jsr game_update
   jsr build_oam
   rep #$30
@@ -593,3 +605,113 @@ export const COMMON_DATA = `
 bitmask_tbl:
   .byte $01,$02,$04,$08,$10,$20,$40,$80
 `;
+
+// ---------------------------------------------------------------------------
+// Sound effects: 65816 side of the SPC700 driver.
+// When disabled on export, the three entry points collapse to RTS stubs and
+// no APU data is included in the ROM.
+// ---------------------------------------------------------------------------
+export function buildSfxRoutines(enabled, blobLength) {
+  if (!enabled) {
+    return `
+; ---- Sound effects disabled ----
+sfx_init:
+sfx_play:
+sfx_tick:
+  rts
+`;
+  }
+  return `
+; ---- SPC700 sound-effect upload, trigger and frame tick ----
+sfx_init:
+  rep #$30
+  sep #$20
+  lda #$00
+  sta SFX_TOGGLE
+  sta APU_TICK
+  rep #$20
+sfx_wait_bbaa:
+  lda $2140
+  cmp #$BBAA
+  bne sfx_wait_bbaa
+  sep #$20
+  lda #$00
+  sta $2142
+  lda #$02
+  sta $2143
+  lda #$01
+  sta $2141
+  lda #$CC
+  sta $2140
+sfx_wait_cc:
+  cmp $2140
+  bne sfx_wait_cc
+  ldx #$0000
+  ldy #$0000
+sfx_send_loop:
+  lda spc_blob,x
+  sta $2141
+  tya
+  sta $2140
+sfx_wait_ack:
+  cmp $2140
+  bne sfx_wait_ack
+  inx
+  iny
+  cpx #${blobLength}
+  bne sfx_send_loop
+  lda #$00
+  sta $2142
+  lda #$02
+  sta $2143
+  lda #$00
+  sta $2141
+  tya
+  clc
+  adc #$02
+  bne sfx_start_send
+  inc a
+sfx_start_send:
+  sta $2140
+sfx_wait_start:
+  cmp $2140
+  bne sfx_wait_start
+  sep #$20
+  ldy #$2000
+sfx_wait_drv:
+  lda $2141
+  cmp #$A5
+  beq sfx_drv_ok
+  dey
+  bne sfx_wait_drv
+sfx_drv_ok:
+  rep #$30
+  rts
+
+; A16 = effect id (1..6). Toggles bit 7 so repeats are always seen as new.
+sfx_play:
+  sep #$20
+  sta TMP_W0
+  lda SFX_TOGGLE
+  eor #$80
+  sta SFX_TOGGLE
+  ora TMP_W0
+  sta $2140
+  rep #$20
+  rts
+
+; Called every frame from NMI: advances the SPC700 effect sequencer.
+sfx_tick:
+  sep #$20
+  inc APU_TICK
+  lda APU_TICK
+  sta $2142
+  rep #$20
+  rts
+`;
+}
+
+export function buildSfxData(blob) {
+  if (!blob) return '';
+  return ['spc_blob:', ...dataLines(blob, 24)].join('\n');
+}

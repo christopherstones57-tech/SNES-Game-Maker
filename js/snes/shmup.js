@@ -2,7 +2,7 @@
 
 import {
   COMMON_DEFS, COMMON_INIT, COMMON_ROUTINES, COMMON_DATA,
-  uploadVramSeq, uploadCgramSeq, buildInitTail,
+  uploadVramSeq, uploadCgramSeq, buildInitTail, buildSfxRoutines, buildSfxData,
 } from './common.js';
 import { dataLines } from './encode.js';
 
@@ -58,6 +58,7 @@ game_init:
   sta BRIGHT
   lda #STATE_TITLE
   sta GAME_STATE
+  jsr sfx_init
   jsr stage_upload
   jsr load_stage
   jsr build_oam
@@ -744,6 +745,8 @@ opb_ent_loop:
   ldy CUR_PB
   lda #$0000
   sta PB_BASE+4,y
+  lda #SFX_HIT
+  jsr sfx_play
   ldx CUR_ENT
   jsr damage_entity
   rts
@@ -982,6 +985,8 @@ up_fire_now:
   jsr spawn_player_bullet
   lda #$0008
   sta SH_FIRE
+  lda #SFX_SHOT
+  jsr sfx_play
 up_fired:
   jsr spawn_wave_one
   jsr player_bullets_update
@@ -995,6 +1000,8 @@ up_fired:
   bne up_done
   lda #$5000
   jsr add_score
+  lda #SFX_CLEAR
+  jsr sfx_play
   lda #STATE_WIN
   sta GAME_STATE
 up_done:
@@ -1239,8 +1246,10 @@ bo2_end:
     uploads,
     buildInitTail(),
     COMMON_ROUTINES,
+    buildSfxRoutines(asset.sfxEnabled, asset.sfxBlob ? asset.sfxBlob.length : 0),
     src,
     COMMON_DATA,
+    buildSfxData(asset.sfxBlob),
     'pal_bg:', ...dataLines(asset.palBg),
     'pal_spr:', ...dataLines(asset.palSpr),
     'bg_tiles:', ...dataLines(asset.bgTiles),

@@ -40,6 +40,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - **Display:** 256×224, 60 Hz, BG Mode 1 with 16×16 background tiles (4bpp, 16 colours), 4bpp 16×16 OAM sprites and an 8×8 font for the HUD/messages.
 - **Engine:** A custom 65816 program assembled at export time by the built-in two-pass assembler (`js/snes/assembler.js`). It handles PPU/DMA uploads, VBlank NMI, manual controller polling, fixed-point physics, tile collision, enemies, collisions, scoring (BCD), HUD sprites and title/win/ending/game-over screens.
 - **Stages:** Each project can hold **up to 10 full stages**. Every stage's tilemap, collision map and spawn/wave table are packed into LoROM banks 1+ and streamed in when the stage loads, so bank 0 stays free for the engine.
+- **Sound effects:** A compact SPC700 driver (assembled at export time in `js/snes/spc.js`) is uploaded to the APU at boot. It plays short 16-bit-style effects on the S-DSP: jump, stomp, coin pickup, shots, enemy hits and stage clear. The **Sound effects** toggle in Settings turns the driver on or off for the exported ROM (when off, the upload and SFX data are left out of the cartridge entirely).
 
 ### Platformer engine
 
@@ -62,7 +63,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 
 ## Current limits
 
-- Audio is silent — there is no SPC700 music/SFX driver yet.
+- Audio: short sound effects are included; there is no music track or SPC700 music engine yet.
 - Up to 10 stages per project; fixed grid sizes (no scrolling level editor beyond the 1024 px platformer width or the 16×16 shmup pattern).
 - One shared 16-colour background palette and one shared 16-colour sprite palette per project.
 - In-browser play loads EmulatorJS from its CDN, so it needs a connection the first time; downloaded `.sfc` files work offline in any SNES emulator.
@@ -85,6 +86,7 @@ js/art.js             Default palettes, procedural pixel art, starter games
 js/font.js            5×7 bitmap font shared by previews and SNES text
 js/render.js          Canvas preview and pixel-editor drawing helpers
 js/snes/assembler.js  Two-pass 65816 assembler (label resolution, branches)
+js/snes/spc.js        SPC700 sound-effect driver, BRR waveforms and SFX scripts
 js/snes/encode.js     Tile/sprite/4bpp/tilemap/palette/font encoders
 js/snes/common.js     Shared 65816 runtime: PPU setup, DMA, input, OAM, HUD
 js/snes/platformer.js Platformer engine source generator

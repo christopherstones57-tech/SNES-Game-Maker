@@ -2,7 +2,7 @@
 
 import {
   COMMON_DEFS, COMMON_INIT, COMMON_ROUTINES, COMMON_DATA,
-  uploadVramSeq, uploadCgramSeq, buildInitTail,
+  uploadVramSeq, uploadCgramSeq, buildInitTail, buildSfxRoutines, buildSfxData,
 } from './common.js';
 import { dataLines } from './encode.js';
 
@@ -61,6 +61,7 @@ game_init:
   sta BRIGHT
   lda #STATE_TITLE
   sta GAME_STATE
+  jsr sfx_init
   jsr stage_upload
   jsr load_level
   jsr build_oam
@@ -903,6 +904,8 @@ uoe_stomp_score:
   sta PL_VY
   lda #$0000
   sta PL_GROUND
+  lda #SFX_STOMP
+  jsr sfx_play
   rts
 uoe_hurt:
   jsr hurt_player
@@ -919,6 +922,8 @@ uoe_collect_go:
   beq uoe_heart
   lda #$0010
   jsr add_score
+  lda #SFX_COIN
+  jsr sfx_play
   rts
 uoe_heart:
   lda #$0100
@@ -937,6 +942,8 @@ uoe_goal:
 uoe_goal_touch:
   lda #$1000
   jsr add_score
+  lda #SFX_CLEAR
+  jsr sfx_play
   lda #STATE_WIN
   sta GAME_STATE
   lda #$0000
@@ -1034,6 +1041,8 @@ up_horiz_ready:
   sta PL_VY
   lda #$0000
   sta PL_GROUND
+  lda #SFX_JUMP
+  jsr sfx_play
 up_no_jump:
   ; short hop when jump is released early
   lda JOY_W
@@ -1309,8 +1318,10 @@ bo_end:
     uploads,
     buildInitTail(),
     COMMON_ROUTINES,
+    buildSfxRoutines(asset.sfxEnabled, asset.sfxBlob ? asset.sfxBlob.length : 0),
     fullCode,
     COMMON_DATA,
+    buildSfxData(asset.sfxBlob),
     // ---------------- data ----------------
     'pal_bg:', ...dataLines(asset.palBg),
     'pal_spr:', ...dataLines(asset.palSpr),

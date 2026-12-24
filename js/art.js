@@ -762,8 +762,8 @@ export function createProject(type, name) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     settings: isPlatformer
-      ? { title: 'PIXEL QUEST', lives: 3 }
-      : { title: 'STAR RAIDER', lives: 3, scrollSpeed: 1 },
+      ? { title: 'PIXEL QUEST', lives: 3, sfx: true }
+      : { title: 'STAR RAIDER', lives: 3, scrollSpeed: 1, sfx: true },
     palettes: {
       bg: PALETTES[type].bg.slice(),
       spr: PALETTES[type].spr.slice(),

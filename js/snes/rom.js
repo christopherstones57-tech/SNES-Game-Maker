@@ -8,6 +8,7 @@ import {
 } from './encode.js';
 import { buildPlatformerSource } from './platformer.js';
 import { buildShmupSource } from './shmup.js';
+import { buildSpcBlob } from './spc.js';
 import { textToTiles, cleanTitle } from '../font.js';
 
 export const ROM_SIZE = 256 * 1024;
@@ -96,6 +97,9 @@ export function buildRom(project, { includeSource = false } = {}) {
     return blob;
   });
 
+  const sfxEnabled = project.settings.sfx !== false;
+  const sfxBlob = sfxEnabled ? buildSpcBlob() : null;
+
   const asset = {
     bgTiles: buildBgTiles(project.tiles),
     sprTiles: buildSpriteTiles(project.sprites),
@@ -105,6 +109,8 @@ export function buildRom(project, { includeSource = false } = {}) {
     sprTileTable: buildSpriteTileTable(),
     stageDma,
     stageCount: stages.length,
+    sfxEnabled,
+    sfxBlob,
     messages,
     centers,
   };
