@@ -95,7 +95,8 @@ function drawPlatformerPreview(ctx, project, tiles, sprites) {
   for (let r = 0; r < L.rows; r++) for (let c = 0; c < L.cols; c++) {
     if (L.entities[r * L.cols + c] === 6) { startCol = c; startRow = r; }
   }
-  const camX = Math.max(0, Math.min(768, startCol * 16 - 100));
+  const maxCam = Math.max(0, (L.cols * 16) - 256);
+  const camX = Math.max(0, Math.min(maxCam, startCol * 16 - 100));
   const yOffset = 80; // show the lower part of the 224px game screen
   for (let r = 0; r < L.rows; r++) {
     const py = r * 16 - yOffset;

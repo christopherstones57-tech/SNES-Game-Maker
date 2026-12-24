@@ -1,15 +1,16 @@
 // Binary encoders that turn the studio's editable art and levels into SNES data.
 
 import { FONT_ORDER, HEART_GLYPH, FONT_TILE_COUNT, glyphFor } from '../font.js';
+import { MOVING_CLOUD_TILE } from '../art.js';
 
-export const BG_TILES_WORDS = 0x0400;   // 64 tiles (4bpp) at VRAM $0000
+export const BG_TILES_WORDS = 0x0800;   // 128 tiles (4bpp) at VRAM $0000
 export const SPR_TILES_WORDS = 0x0400;  // 64 tiles (4bpp) at VRAM $4000
 export const FONT_TILES_WORDS = 0x0400; // 64 tiles (4bpp) at VRAM $5000
 export const TILEMAP_WORD = 0x2000;
 
 // 16x16 meta tiles are packed 8 across in 16x16-tile blocks (8x8 hardware tiles).
 export function metaTileTopLeft(t) {
-  return ((t >> 3) & 1) * 32 + (t & 7) * 2;
+  return ((t >> 3) & 3) * 32 + (t & 7) * 2;
 }
 // 16x16 sprites use the same packing inside the object character table.
 export function spriteTileTopLeft(i) {
@@ -40,9 +41,11 @@ export function encodeTile8(pixels, ox = 0, oy = 0, stride = 16) {
 }
 
 export function buildBgTiles(tiles) {
-  const out = new Uint8Array(64 * 32);
-  for (let t = 0; t < 16 && t < tiles.length; t++) {
-    const px = tiles[t].pixels;
+  const out = new Uint8Array(128 * 32);
+  for (let t = 0; t < 32 && t < tiles.length; t++) {
+    // The moving-cloud block is animated as a drifting sprite, so its static BG
+    // tile is left transparent and the cloud sprite does the drawing at runtime.
+    const px = t === MOVING_CLOUD_TILE ? new Uint8Array(256) : tiles[t].pixels;
     const base = metaTileTopLeft(t);
     const put = (tileIndex, ox, oy) => out.set(encodeTile8(px, ox, oy, 16), tileIndex * 32);
     put(base, 0, 0);
@@ -149,15 +152,14 @@ function screenWord(out, wordIndex, value) {
   out[wordIndex * 2 + 1] = (value >> 8) & 0xFF;
 }
 
-// Platformer: 64x32 meta-tile map stored as two 32x32 screens side by side.
+// Platformer: column-major map of 4bpp tile ids, one byte per cell. The engine
+// streams one column at a time into a 32-column VRAM ring as the camera scrolls.
 export function buildTilemapPlatformer(level) {
-  const out = new Uint8Array(64 * 32 * 2);
-  for (let c = 0; c < 64; c++) {
-    for (let r = 0; r < 16; r++) {
-      const t = level.tiles[r * 64 + c] | 0;
-      const screen = c >= 32 ? 1 : 0;
-      const wi = screen * 1024 + r * 32 + (c & 31);
-      screenWord(out, wi, metaTileTopLeft(t) & 0x3FF);
+  const cols = level.cols, rows = level.rows;
+  const out = new Uint8Array(cols * rows);
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      out[c * rows + r] = (level.tiles[r * cols + c] | 0) & 31;
     }
   }
   return out;
@@ -177,12 +179,13 @@ export function buildTilemapShmup(level) {
 
 export function buildCollision(project, level) {
   const L = level || project.levels[0];
-  const out = new Uint8Array(64 * 16);
-  for (let r = 0; r < 16; r++) {
-    for (let c = 0; c < 64; c++) {
-      const t = L.tiles[r * 64 + c] | 0;
+  const cols = L.cols, rows = L.rows;
+  const out = new Uint8Array(cols * rows);
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      const t = L.tiles[r * cols + c] | 0;
       const def = project.tiles[t] || {};
-      out[r * 64 + c] = (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
+      out[c * rows + r] = (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
     }
   }
   return out;
@@ -230,9 +233,10 @@ export function packPlatformerMarkerExtra(key, raw) {
 export function buildPlatformerSpawns(project, level) {
   const recs = [];
   const L = level || project.levels[0];
-  for (let r = 0; r < 16; r++) {
-    for (let c = 0; c < 64; c++) {
-      const idx = r * 64 + c;
+  const cols = L.cols, rows = L.rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
       const type = L.entities[idx] | 0;
       if (!type) continue;
       const key = platformerMarkerKey(type);
@@ -240,7 +244,6 @@ export function buildPlatformerSpawns(project, level) {
       recs.push({ type, x: c * 16, y: r * 16, extra });
     }
   }
-  const maxActive = 30; // Start + 30 active + terminator fits comfortably.
   const out = [];
   let count = 0;
   for (const rec of recs) {
@@ -251,6 +254,24 @@ export function buildPlatformerSpawns(project, level) {
   }
   out.push(0, 0, 0, 0, 0, 0, 0, 0);
   return { bytes: Uint8Array.from(out), count, truncated: recs.length > 31, order: recs.slice(0, 31) };
+}
+
+// Moving-cloud positions: 16 records of x(2), y(2) in pixels; x = $FFFF ends the list.
+export function buildPlatformerClouds(level) {
+  const L = level;
+  const cols = L.cols, rows = L.rows;
+  const spots = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if ((L.tiles[r * cols + c] | 0) === MOVING_CLOUD_TILE) spots.push({ x: c * 16, y: r * 16 });
+    }
+  }
+  const out = [];
+  for (let i = 0; i < 16; i++) {
+    if (i < spots.length) out.push(spots[i].x & 0xFF, (spots[i].x >> 8) & 0xFF, spots[i].y & 0xFF, (spots[i].y >> 8) & 0xFF);
+    else out.push(0xFF, 0xFF, 0x00, 0x00);
+  }
+  return { bytes: Uint8Array.from(out), count: Math.min(spots.length, 16), truncated: spots.length > 16 };
 }
 
 // Shmup wave records: type(2), x(2), trigger distance(2), extra(2); type 0 ends it.
@@ -275,9 +296,12 @@ export function buildShmupWaves(project, level) {
   return { bytes: Uint8Array.from(out), count: Math.min(recs.length, MAX), truncated: recs.length > MAX, order: recs.slice(0, MAX) };
 }
 
-// Per-stage ROM layouts: tilemap + collision/spawn (or wave) data live in banks
-// 1 and up so a project can hold up to 10 full stages.
-export const PLATFORMER_STAGE_STRIDE = 0x1500; // tilemap $1000 + collision $0400 + spawns $0100
+// Per-stage ROM layouts: tilemap + collision/spawn/cloud data live in banks 1
+// and up. A 1 MiB (8 Mbit) LoROM has 31 stage banks, enough for 90+ stages.
+export const PLATFORMER_STAGE_STRIDE = 0x2940; // tilemap $1400 + collision $1400 + spawns $0100 + clouds $0040
+export const PLATFORMER_OFF_COLLISION = 0x1400;
+export const PLATFORMER_OFF_SPAWNS = 0x2800;
+export const PLATFORMER_OFF_CLOUDS = 0x2900;
 export const SHMUP_STAGE_STRIDE = 0x0988;      // tilemap $0800 + waves $0188
 
 export function planStageLayout(count, stride) {

@@ -1,4 +1,4 @@
-name: Windows desktop build
+name: Release builds (Windows exe + browser)
 
 on:
   push:
@@ -87,6 +87,13 @@ jobs:
           Copy-Item $exe.FullName out/SNES-Game-Maker-Windows.exe
           Write-Host "Size: $((Get-Item out/SNES-Game-Maker-Windows.exe).Length) bytes"
 
+      - name: Build the browser (HTML5) zip
+        shell: pwsh
+        run: |
+          if (-not (Test-Path out)) { New-Item -ItemType Directory -Path out | Out-Null }
+          Compress-Archive -Path index.html,css,js,favicon.png,apple-touch-icon.png -DestinationPath out/SNES-Game-Maker-HTML5.zip -Force
+          Write-Host "Size: $((Get-Item out/SNES-Game-Maker-HTML5.zip).Length) bytes"
+
       - name: Upload the exe artifact
         uses: actions/upload-artifact@v4
         with:
@@ -94,12 +101,20 @@ jobs:
           path: out/SNES-Game-Maker-Windows.exe
           if-no-files-found: error
 
-      - name: Publish the exe for download (dist branch)
+      - name: Upload the browser build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SNES-Game-Maker-HTML5
+          path: out/SNES-Game-Maker-HTML5.zip
+          if-no-files-found: error
+
+      - name: Publish the releases for download (dist branch)
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          blob=$(git hash-object -w out/SNES-Game-Maker-Windows.exe)
-          tree=$(printf '100644 blob %s\tSNES-Game-Maker-Windows.exe\n' "$blob" | git mktree)
-          commit=$(printf 'Windows desktop build\n' | git commit-tree "$tree")
+          exe_blob=$(git hash-object -w out/SNES-Game-Maker-Windows.exe)
+          zip_blob=$(git hash-object -w out/SNES-Game-Maker-HTML5.zip)
+          tree=$(printf '100644 blob %s\tSNES-Game-Maker-HTML5.zip\n100644 blob %s\tSNES-Game-Maker-Windows.exe\n' "$zip_blob" "$exe_blob" | git mktree)
+          commit=$(printf 'Windows desktop and HTML5 browser builds\n' | git commit-tree "$tree")
           git push --force origin "${commit}:refs/heads/dist"

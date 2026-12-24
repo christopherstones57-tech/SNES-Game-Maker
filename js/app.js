@@ -119,18 +119,45 @@ function getMarkerProps(L, idx, key) {
   return normalizePlatformerMarkerProps(key, raw) || { ...PLATFORMER_MARKER_DEFAULTS[key] };
 }
 function normalizeStage(rawStage, G, fallbackStage, type) {
+  const maxTile = type === 'platformer' ? 31 : 15;
   const src = rawStage && typeof rawStage === 'object' ? rawStage : null;
   let level;
   let propSource = null;
-  if (src && src.cols === G.cols && src.rows === G.rows
+  const exact = src && src.cols === G.cols && src.rows === G.rows
     && Array.isArray(src.tiles) && src.tiles.length === G.cols * G.rows
-    && Array.isArray(src.entities) && src.entities.length === G.cols * G.rows) {
+    && Array.isArray(src.entities) && src.entities.length === G.cols * G.rows;
+  if (exact) {
     level = {
       cols: G.cols, rows: G.rows,
-      tiles: src.tiles.map(v => clamp(v | 0, 0, 15)),
+      tiles: src.tiles.map(v => clamp(v | 0, 0, maxTile)),
       entities: src.entities.map(v => clamp(v | 0, 0, 9)),
     };
     propSource = src.entityProps || null;
+  } else if (src && Array.isArray(src.tiles) && Array.isArray(src.entities)
+    && src.cols > 0 && src.rows > 0 && src.cols < G.cols && src.rows <= G.rows
+    && src.tiles.length >= src.cols * src.rows && src.entities.length >= src.cols * src.rows) {
+    // Legacy narrower stage (saved before the platformer map grew to 320 tiles):
+    // keep the old design anchored at the left, leave the new area as sky.
+    level = {
+      cols: G.cols, rows: G.rows,
+      tiles: new Array(G.cols * G.rows).fill(0),
+      entities: new Array(G.cols * G.rows).fill(0),
+    };
+    const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
+    for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
+      level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, maxTile);
+      level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
+    }
+    if (src.entityProps && typeof src.entityProps === 'object') {
+      propSource = {};
+      for (const [k, v] of Object.entries(src.entityProps)) {
+        const idx = Number(k);
+        if (!Number.isInteger(idx) || idx < 0) continue;
+        const oc = idx % src.cols, or = Math.floor(idx / src.cols);
+        if (oc >= G.cols || or >= G.rows) continue;
+        propSource[or * G.cols + oc] = v;
+      }
+    }
   } else {
     level = {
       cols: G.cols, rows: G.rows,
@@ -142,7 +169,7 @@ function normalizeStage(rawStage, G, fallbackStage, type) {
       // Salvage overlapping cells from an older/different sized level.
       const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
       for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
-        level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, 15);
+        level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, maxTile);
         if (Array.isArray(src.entities)) level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
       }
       if (src.entityProps) propSource = src.entityProps;
@@ -154,7 +181,7 @@ function normalizeStage(rawStage, G, fallbackStage, type) {
 function normalizeProject(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const type = raw.type === 'shmup' ? 'shmup' : 'platformer';
-  const base = createProject(type, raw.name || undefined);
+  const base = createProject(type, raw.name || undefined, true);
   const out = {
     ...base,
     ...raw,
@@ -299,7 +326,7 @@ function renderHome() {
     <div class="projects">${savedHtml}</div>
 
     <div class="home-footer">
-      <span>Exports a 256 KiB LoROM .sfc image with a valid Nintendo header and checksum.</span>
+      <span>Exports a 1 MiB (8 Mbit) LoROM .sfc image with a valid Nintendo header and checksum.</span>
       <span>Saved locally in this browser · everything stays on your device.</span>
     </div>
   </div>`;
@@ -529,7 +556,7 @@ function selectStage(i) {
 function addStage() {
   const p = current();
   if (p.levels.length >= MAX_STAGES) { toast(`Maximum ${MAX_STAGES} stages per game`); return; }
-  p.levels.push(createStarterStage(p.type));
+  p.levels.push(createStarterStage(p.type, p.levels.length));
   ed.stage = p.levels.length - 1;
   ed.selectedMarker = null;
   ed.undoStack = []; ed.redoStack = [];
@@ -589,7 +616,9 @@ function setTool(tool) {
   renderBrushPanel();
 }
 function adjustZoom(delta) {
-  ed.zoom = clamp(ed.zoom + delta, 12, 48);
+  const p = current();
+  const maxZoom = p && p.type === 'platformer' ? 32 : 48;
+  ed.zoom = clamp(ed.zoom + delta, 12, maxZoom);
   const zv = document.getElementById('zoomVal'); if (zv) zv.textContent = `${ed.zoom}px`;
   drawLevelCanvas();
 }
@@ -664,7 +693,7 @@ function paintLevelCell(col, row) {
     delete L.entityProps[i];
     if (ed.selectedMarker === i) ed.selectedMarker = null;
   } else if (ed.brush.kind === 'tile') {
-    L.tiles[i] = clamp(ed.brush.id | 0, 0, 15);
+    L.tiles[i] = clamp(ed.brush.id | 0, 0, p.tiles.length - 1);
   } else {
     const id = ed.brush.id;
     if (p.type === 'platformer' && (id === 5 || id === 6)) {
@@ -865,7 +894,7 @@ function renderBrushPanel() {
   const p = current(); const panel = document.getElementById('brushPanel'); if (!panel) return;
   const isErase = ed.tool === 'erase';
   const isTile = ed.brush.kind === 'tile';
-  const tileId = clamp(ed.brush.id | 0, 0, 15);
+  const tileId = clamp(ed.brush.id | 0, 0, p.tiles.length - 1);
   const entDef = !isTile ? ENTITIES[p.type].find(e => e.id === ed.brush.id) : null;
 
   let selHtml = '';
@@ -1293,19 +1322,19 @@ function renderSettingsPanel() {
           <h3>${info.icon} ${info.label} template</h3>
           <p class="sub" style="margin-top:6px">${info.desc}</p>
           <div class="stat-list" style="margin-top:12px">
-            <div class="stat-row"><span>Level grid</span><span>${isPlatformer ? '64 × 16 tiles (1024 px wide)' : '16 × 16 starfield + 16 wave rows'}</span></div>
+            <div class="stat-row"><span>Level grid</span><span>${isPlatformer ? '320 × 16 tiles (5120 px wide)' : '16 × 16 starfield + 16 wave rows'}</span></div>
             <div class="stat-row"><span>Stages</span><span>${p.levels.length} of ${MAX_STAGES} · played in order</span></div>
             <div class="stat-row"><span>Screen</span><span>256 × 224 · Mode 1 · 60 Hz</span></div>
             <div class="stat-row"><span>Palette budget</span><span>16 BG colours + 16 sprite colours</span></div>
-            <div class="stat-row"><span>ROM size</span><span>256 KiB LoROM</span></div>
+            <div class="stat-row"><span>ROM size</span><span>1 MiB LoROM (8 Mbit)</span></div>
           </div>
         </div>
         <div class="form-card">
           <h3>Designer tips</h3>
           <div class="steps-list" style="margin-top:8px">
             ${isPlatformer
-              ? '<ul class="steps-list"><li>Add up to 10 stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. The game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate.</li></ul>'
-              : '<ul class="steps-list"><li>Add up to 10 stages in the Design tab — each stage has its own starfield and enemy waves, played in order with Mission Complete between stages.</li><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Place the Boss marker on the last wave row — the mission can only be completed after the boss is destroyed.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>'}
+              ? `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. Each platformer stage is 320 tiles (5120 px, 20 screens) wide, and the game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Paint Hill and Far Hill tiles behind the stage for background scenery, and Moving Cloud blocks drift across the sky by themselves.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate.</li></ul>`
+              : `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — each stage has its own starfield and enemy waves, played in order with Mission Complete between stages.</li><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Place the Boss marker on the last wave row — the mission can only be completed after the boss is destroyed.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>`}
           </div>
         </div>
       </div>
@@ -1417,7 +1446,7 @@ function renderExportPanel() {
   const checksHtml = [
     `<div class="check-item"><span class="check-ico">✓</span><span>Valid LoROM header and checksum <b class="mono">${b.checksumHex}</b></span></div>`,
     `<div class="check-item"><span class="check-ico">✓</span><span>${info.label} engine compiled — reset vector <b class="mono">${b.resetHex}</b>, NMI <b class="mono">${b.nmiHex}</b></span></div>`,
-    `<div class="check-item"><span class="check-ico">✓</span><span>256 KiB .sfc image for NTSC (60 Hz) emulators and flash carts</span></div>`,
+    `<div class="check-item"><span class="check-ico">✓</span><span>1 MiB (8 Mbit) .sfc image for NTSC (60 Hz) emulators and flash carts</span></div>`,
   ].join('');
 
   host.innerHTML = `<div class="tab-panel"><div class="panel-scroll"><div class="stack">
@@ -1439,7 +1468,7 @@ function renderExportPanel() {
           <p class="sub">Everything an emulator checks when it loads your game.</p>
           <div class="stat-list">
             <div class="stat-row"><span>File</span><span>${escapeHtml(built.fileName)}</span></div>
-            <div class="stat-row"><span>Format</span><span>${b.size.toLocaleString()} bytes (256 KiB) · .sfc</span></div>
+            <div class="stat-row"><span>Format</span><span>${b.size.toLocaleString()} bytes (1 MiB) · .sfc</span></div>
             <div class="stat-row"><span>Memory map</span><span>${b.map}</span></div>
             <div class="stat-row"><span>Region</span><span>${b.region}</span></div>
             <div class="stat-row"><span>Header title</span><span>${escapeHtml(b.title)}</span></div>

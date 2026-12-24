@@ -8,9 +8,10 @@ import { dataLines } from './encode.js';
 
 export function buildPlatformerSource(project, asset) {
   const defs = `
-.equ BG1SC_VALUE $21
+.equ BG1SC_VALUE $20
 .equ START_LIVES ${Math.max(1, Math.min(9, project.settings.lives | 0))}
 .equ STAGE_COUNT ${asset.stageCount}
+.equ CLOUD_SPR_TILE ${asset.sprTileTable[9]}
 
 ; ---- Platformer direct page vars ----
 .equ PL_X       $50
@@ -29,7 +30,14 @@ export function buildPlatformerSource(project, asset) {
 .equ ENT_PX     $6A
 .equ ENT_PY     $6C
 .equ PROJ_PTR   $78
+.equ STAGE_BANK $7A
+.equ STAGE_PTR  $7C
+.equ STREAM_FIRST $7E
+.equ STREAM_COL $80
+.equ STREAM_TMP $82
 .equ PROJ_BASE  $07C0
+.equ COL_BUF    $0A00
+.equ CLOUD_BUF  $1F00
 .equ TITLE_X    ${asset.centers.title}
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
@@ -106,8 +114,8 @@ ns_more:
   jsr end_blank
   rts
 
-; Upload the current stage's tilemap to VRAM and copy its collision map and
-; spawn table into WRAM. Must run with the screen blanked.
+; Upload the current stage's collision map, spawn table and moving-cloud table
+; into WRAM and remember where its tilemap lives. Must run with the screen blanked.
 stage_upload:
   rep #$30
   lda STAGE_NUM
@@ -116,46 +124,183 @@ stage_upload:
   tax
   sep #$20
   lda stage_dma_tbl,x
+  sta STAGE_BANK
+  rep #$20
+  lda stage_dma_tbl+2,x
+  sta STAGE_PTR
+  ; collision map (5120 bytes) -> WRAM STAGE_COLL
+  clc
+  adc #$1400
+  sta DMA_SRC
+  sep #$20
+  lda STAGE_BANK
   sta DMA_SRC+2
   rep #$20
-  ; BG tilemap -> VRAM $2000 (4096 bytes)
-  lda stage_dma_tbl+2,x
-  sta DMA_SRC
-  lda #$1000
-  sta DMA_LEN
-  lda #$2000
-  sta DMA_VRAM
-  jsr upload_vram
-  ; collision map -> WRAM STAGE_COLL (1024 bytes)
-  rep #$30
-  lda STAGE_NUM
-  asl a
-  asl a
-  tax
-  lda stage_dma_tbl+2,x
-  clc
-  adc #$1000
-  sta DMA_SRC
-  lda #$0400
+  lda #$1400
   sta DMA_LEN
   lda #STAGE_COLL
   sta TMP_W0
   jsr copy_to_wram
-  ; spawn table -> WRAM STAGE_WORK (256 bytes)
-  rep #$30
-  lda STAGE_NUM
-  asl a
-  asl a
-  tax
-  lda stage_dma_tbl+2,x
+  ; spawn table (256 bytes) -> WRAM STAGE_WORK
+  lda STAGE_PTR
   clc
-  adc #$1400
+  adc #$2800
   sta DMA_SRC
+  sep #$20
+  lda STAGE_BANK
+  sta DMA_SRC+2
+  rep #$20
   lda #$0100
   sta DMA_LEN
   lda #STAGE_WORK
   sta TMP_W0
   jsr copy_to_wram
+  ; moving-cloud table (64 bytes) -> WRAM CLOUD_BUF
+  lda STAGE_PTR
+  clc
+  adc #$2900
+  sta DMA_SRC
+  sep #$20
+  lda STAGE_BANK
+  sta DMA_SRC+2
+  rep #$20
+  lda #$0040
+  sta DMA_LEN
+  lda #CLOUD_BUF
+  sta TMP_W0
+  jsr copy_to_wram
+  rts
+
+; ---------------------------------------------------------------------------
+; Wide-level tilemap streaming
+; The 320-tile-wide stage is stored column-major in ROM (16 tile ids per
+; column). The SNES BG map is a 32x32 window (32 columns x 32 rows), so the
+; engine keeps a 32-column ring of tile columns in VRAM and slides it as the
+; camera moves: slot = column mod 32. Each new column is converted to VRAM
+; words through tile_word_tbl (which also sets the high-priority bit on solid
+; and hazard tiles so drifting clouds stay behind the terrain).
+; ---------------------------------------------------------------------------
+; stream_load_col: A16 = global tile column (0..319). Clobbers X, preserves Y.
+stream_load_col:
+  rep #$30
+  phy
+  sta STREAM_COL
+  ; Fetch this column's 16 tile ids from the stage map into COL_BUF.
+  asl a
+  asl a
+  asl a
+  asl a
+  clc
+  adc STAGE_PTR
+  sta DMA_SRC
+  sep #$20
+  lda STAGE_BANK
+  sta DMA_SRC+2
+  rep #$20
+  lda #$0010
+  sta DMA_LEN
+  lda #COL_BUF
+  sta TMP_W0
+  jsr copy_to_wram
+  ; VMAIN = $81: increment VRAM address by 32 words after each high-byte write.
+  sep #$20
+  lda #$81
+  sta $2115
+  rep #$20
+  lda STREAM_COL
+  and #$001F
+  clc
+  adc #$2000
+  sta DMA_VRAM
+  sep #$20
+  lda DMA_VRAM
+  sta $2116
+  lda DMA_VRAM+1
+  sta $2117
+  ldx #$0000
+slc_row_loop:
+  lda COL_BUF,x
+  asl a
+  tay
+  lda tile_word_tbl,y
+  sta $2118
+  iny
+  lda tile_word_tbl,y
+  sta $2119
+  inx
+  cpx #$0010
+  bne slc_row_loop
+  rep #$30
+  ply
+  rts
+
+; Fill all 32 ring slots for the camera's current window. Runs while blanked.
+stream_rebuild:
+  rep #$30
+  phy
+  lda CAM_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sec
+  sbc #$0008
+  bcs sr_pos
+  lda #$0000
+sr_pos:
+  cmp #$0121
+  bcc sr_clamped
+  lda #$0120
+sr_clamped:
+  sta STREAM_FIRST
+  sta STREAM_COL
+  ldy #$0020
+sr_loop:
+  lda STREAM_COL
+  jsr stream_load_col
+  inc STREAM_COL
+  dey
+  bne sr_loop
+  ply
+  rts
+
+; NMI vblank hook: slide the window by one column when the camera crosses a
+; tile boundary, keeping the visible columns and plenty of look-ahead loaded.
+vblank_stream:
+  rep #$30
+  lda CAM_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sec
+  sbc #$0008
+  bcs vs_pos
+  lda #$0000
+vs_pos:
+  cmp #$0121
+  bcc vs_clamped
+  lda #$0120
+vs_clamped:
+  sta STREAM_TMP
+  cmp STREAM_FIRST
+  beq vs_done
+  bcc vs_left
+  ; Moved right: window start +1, load column FIRST + 32.
+  lda STREAM_FIRST
+  inc a
+  sta STREAM_FIRST
+  clc
+  adc #$001F
+  jsr stream_load_col
+  rts
+vs_left:
+  ; Moved left: window start -1, load that new left column.
+  lda STREAM_FIRST
+  dec a
+  sta STREAM_FIRST
+  jsr stream_load_col
+vs_done:
   rts
 
 ; Load entities and reset the player at the Start marker.
@@ -167,9 +312,9 @@ load_level:
   lda #$0009
 pl_lives_ok:
   sta HEALTH
-  lda #$0800
+  lda #$0100
   sta START_X
-  lda #$3000
+  lda #$0600
   sta START_Y
   lda #$0000
   ldx #$0000
@@ -198,20 +343,14 @@ pl_spawn_loop:
 pl_spawn_has:
   cmp #$0006
   beq pl_spawn_start
-  ; store active entity record
+  ; store active entity record (pixel coords -> 3-bit fixed point)
   sta ENT_BASE,x
   lda STAGE_WORK+2,y
   asl a
   asl a
   asl a
-  asl a
-  asl a
-  asl a
   sta ENT_BASE+2,x
   lda STAGE_WORK+4,y
-  asl a
-  asl a
-  asl a
   asl a
   asl a
   asl a
@@ -221,12 +360,12 @@ pl_spawn_has:
   lda ENT_BASE,x
   cmp #$0001
   bne pl_chk_spiker
-  lda #$0020
+  lda #$0004
   bra pl_store_vx
 pl_chk_spiker:
   cmp #$0002
   bne pl_vx_zero
-  lda #$0030
+  lda #$0006
   bra pl_store_vx
 pl_vx_zero:
   lda #$0000
@@ -251,14 +390,8 @@ pl_spawn_start:
   asl a
   asl a
   asl a
-  asl a
-  asl a
-  asl a
   sta START_X
   lda STAGE_WORK+4,y
-  asl a
-  asl a
-  asl a
   asl a
   asl a
   asl a
@@ -281,6 +414,7 @@ pl_spawn_done:
   sta PL_INV
   sta PL_FACING
   jsr update_camera
+  jsr stream_rebuild
   rts
 
 ; Configure a moving platform entity from its packed extra word:
@@ -298,13 +432,13 @@ init_moving_platform:
   cmp #$0001
   beq imp_speed_normal
   bcc imp_speed_slow
-  lda #$0040
+  lda #$0008
   bra imp_speed_ready
 imp_speed_slow:
-  lda #$0020
+  lda #$0004
   bra imp_speed_ready
 imp_speed_normal:
-  lda #$0030
+  lda #$0006
 imp_speed_ready:
   sta TMP_W0
   lda ENT_BASE+14,x
@@ -319,23 +453,20 @@ imp_dist_ok:
   asl a
   asl a
   asl a
-  asl a
-  asl a
-  asl a
   sta TMP_W1
   lda ENT_BASE+14,x
   and #$0010
   bne imp_vertical
-  ; horizontal shuttle between marker x and x + distance (clamped to 0xFC00)
+  ; horizontal shuttle between marker x and x + distance (clamped to 0x9F80)
   lda ENT_BASE+2,x
   sta ENT_BASE+10,x
   clc
   adc TMP_W1
   bcs imp_h_clamp
-  cmp #$FC01
+  cmp #$9F81
   bcc imp_h_ok
 imp_h_clamp:
-  lda #$FC00
+  lda #$9F80
 imp_h_ok:
   sta ENT_BASE+12,x
   lda TMP_W0
@@ -344,16 +475,16 @@ imp_h_ok:
   sta ENT_BASE+8,x
   rts
 imp_vertical:
-  ; vertical shuttle between marker y and y + distance (clamped to 0xF000)
+  ; vertical shuttle between marker y and y + distance (clamped to 0x0780)
   lda ENT_BASE+4,x
   sta ENT_BASE+10,x
   clc
   adc TMP_W1
   bcs imp_v_clamp
-  cmp #$F001
+  cmp #$0781
   bcc imp_v_ok
 imp_v_clamp:
-  lda #$F000
+  lda #$0780
 imp_v_ok:
   sta ENT_BASE+12,x
   lda TMP_W0
@@ -366,23 +497,22 @@ imp_v_ok:
 ; Collision helpers
 ; ---------------------------------------------------------------------------
 ; get_collision: TMP_COL/TMP_ROW cell -> A16 = collision flags (0 outside map).
+; Collision map is column-major: index = col * 16 + row.
 get_collision:
   rep #$20
   lda TMP_ROW
   cmp #$0010
   bcs gc_outside
   lda TMP_COL
-  cmp #$0040
+  cmp #$0140
   bcs gc_outside
-  lda TMP_ROW
-  asl a
-  asl a
+  lda TMP_COL
   asl a
   asl a
   asl a
   asl a
   clc
-  adc TMP_COL
+  adc TMP_ROW
   tax
   sep #$20
   lda STAGE_COLL,x
@@ -455,27 +585,27 @@ move_one_platform:
   ; feet must be touching the platform top
   lda PL_Y
   clc
-  adc #$0380
+  adc #$0070
   sec
   sbc ENT_BASE+4,x
   bcs mop_feet_pos
   eor #$FFFF
   inc a
 mop_feet_pos:
-  cmp #$0080
+  cmp #$0010
   bcs mop_ride_done
   ; horizontal overlap
   lda PL_X
   sec
   sbc ENT_BASE+2,x
   bcc mop_x_left
-  cmp #$0400
+  cmp #$0080
   bcs mop_ride_done
   bra mop_riding
 mop_x_left:
   eor #$FFFF
   inc a
-  cmp #$0300
+  cmp #$0060
   bcs mop_ride_done
 mop_riding:
   lda #$0001
@@ -575,7 +705,7 @@ check_platform_landing:
   rep #$30
   lda PL_Y
   clc
-  adc #$0380
+  adc #$0070
   sta TMP_W0
   sec
   sbc PL_VY
@@ -590,13 +720,13 @@ cpl_loop:
   sec
   sbc ENT_BASE+2,x
   bcc cpl_x_left
-  cmp #$0400
+  cmp #$0080
   bcs cpl_next
   bra cpl_x_ok
 cpl_x_left:
   eor #$FFFF
   inc a
-  cmp #$0300
+  cmp #$0060
   bcs cpl_next
 cpl_x_ok:
   lda ENT_BASE+4,x
@@ -608,7 +738,7 @@ cpl_x_ok:
 cpl_land:
   lda ENT_BASE+4,x
   sec
-  sbc #$0380
+  sbc #$0070
   sta PL_Y
   lda #$0000
   sta PL_VY
@@ -627,7 +757,7 @@ cpl_next:
   rts
 
 ; ---------------------------------------------------------------------------
-; Player physics (6-bit fractional coordinates; 1 tile = 1024 units)
+; Player physics (3-bit fractional coordinates; 1 px = 8 units, 1 tile = 128 units)
 ; ---------------------------------------------------------------------------
 update_camera:
   rep #$30
@@ -635,14 +765,8 @@ update_camera:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta PL_PX
   lda PL_Y
-  lsr a
-  lsr a
-  lsr a
   lsr a
   lsr a
   lsr a
@@ -653,9 +777,9 @@ update_camera:
   bcs uc_positive
   lda #$0000
 uc_positive:
-  cmp #$0301
+  cmp #$1301
   bcc uc_ok
-  lda #$0300
+  lda #$1300
 uc_ok:
   sta CAM_X
   sta SCROLL_X
@@ -674,17 +798,14 @@ mpx_has_vx:
   lda PL_X
   clc
   adc PL_VX
-  cmp #$FD00
+  cmp #$9FA0
   bcc mpx_right_ok
-  lda #$FD00
+  lda #$9FA0
 mpx_right_ok:
   sta PL_X
   lda PL_X
   clc
-  adc #$02FF
-  lsr a
-  lsr a
-  lsr a
+  adc #$005F
   lsr a
   lsr a
   lsr a
@@ -701,18 +822,12 @@ mpx_right_ok:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_ROW
   jsr cell_solid
   bne mpx_hit_right
   lda PL_Y
   clc
-  adc #$037F
-  lsr a
-  lsr a
-  lsr a
+  adc #$006F
   lsr a
   lsr a
   lsr a
@@ -733,11 +848,8 @@ mpx_hit_right:
   asl a
   asl a
   asl a
-  asl a
-  asl a
-  asl a
   sec
-  sbc #$0300
+  sbc #$0060
   sta PL_X
   lda #$0000
   sta PL_VX
@@ -763,14 +875,8 @@ mpx_left_ok:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_COL
   lda PL_Y
-  lsr a
-  lsr a
-  lsr a
   lsr a
   lsr a
   lsr a
@@ -783,10 +889,7 @@ mpx_left_ok:
   bne mpx_hit_left
   lda PL_Y
   clc
-  adc #$037F
-  lsr a
-  lsr a
-  lsr a
+  adc #$006F
   lsr a
   lsr a
   lsr a
@@ -801,9 +904,6 @@ mpx_left_ok:
 mpx_hit_left:
   lda TMP_COL
   inc a
-  asl a
-  asl a
-  asl a
   asl a
   asl a
   asl a
@@ -835,10 +935,7 @@ mpy_has_vy:
 mpy_tile_check:
   lda PL_Y
   clc
-  adc #$037F
-  lsr a
-  lsr a
-  lsr a
+  adc #$006F
   lsr a
   lsr a
   lsr a
@@ -855,18 +952,12 @@ mpy_tile_check:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_COL
   jsr cell_solid
   bne mpy_land
   lda PL_X
   clc
-  adc #$02FF
-  lsr a
-  lsr a
-  lsr a
+  adc #$005F
   lsr a
   lsr a
   lsr a
@@ -887,11 +978,8 @@ mpy_land:
   asl a
   asl a
   asl a
-  asl a
-  asl a
-  asl a
   sec
-  sbc #$0380
+  sbc #$0070
   sta PL_Y
   lda #$0000
   sta PL_VY
@@ -912,14 +1000,8 @@ mpy_up:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_ROW
   lda PL_X
-  lsr a
-  lsr a
-  lsr a
   lsr a
   lsr a
   lsr a
@@ -932,10 +1014,7 @@ mpy_up:
   bne mpy_bonk
   lda PL_X
   clc
-  adc #$02FF
-  lsr a
-  lsr a
-  lsr a
+  adc #$005F
   lsr a
   lsr a
   lsr a
@@ -955,9 +1034,6 @@ mpy_ceiling_edge:
 mpy_bonk:
   lda TMP_ROW
   inc a
-  asl a
-  asl a
-  asl a
   asl a
   asl a
   asl a
@@ -1000,6 +1076,10 @@ hp_respawn:
   sta PL_VX
   sta PL_VY
   sta PL_GROUND
+  jsr update_camera
+  jsr begin_blank
+  jsr stream_rebuild
+  jsr end_blank
 hp_done:
   rts
 
@@ -1013,14 +1093,8 @@ ent_touch_player:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_W0
   lda ENT_BASE+4,x
-  lsr a
-  lsr a
-  lsr a
   lsr a
   lsr a
   lsr a
@@ -1062,16 +1136,16 @@ patrol_entity:
   brl pe_done
 pe_has_vx:
   bmi pe_left
-  ; moving right: cell at right edge = (x + 0x380) >> 10
+  ; moving right: cell at right edge = (x + 14 px) >> 7
   lda ENT_BASE+2,x
   clc
-  adc #$0380
+  adc #$0070
   bra pe_col_ready
 pe_left:
-  ; moving left: cell just left of the hitbox = (x + 0x7F) >> 10
+  ; moving left: cell just left of the hitbox = (x + 15 units) >> 7
   lda ENT_BASE+2,x
   clc
-  adc #$007F
+  adc #$000F
 pe_col_ready:
   lsr a
   lsr a
@@ -1080,17 +1154,11 @@ pe_col_ready:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_COL
-  ; wall check at top row of the entity hitbox
+  ; wall check at top row of the entity hitbox (2 px down)
   lda ENT_BASE+4,x
   clc
-  adc #$0080
-  lsr a
-  lsr a
-  lsr a
+  adc #$0010
   lsr a
   lsr a
   lsr a
@@ -1104,13 +1172,10 @@ pe_col_ready:
   brl pe_reverse
 pe_top_clear:
   ldx ENT_OFF
-  ; wall check at bottom row of the entity hitbox
+  ; wall check at bottom row of the entity hitbox (16 px-1)
   lda ENT_BASE+4,x
   clc
-  adc #$03FF
-  lsr a
-  lsr a
-  lsr a
+  adc #$007F
   lsr a
   lsr a
   lsr a
@@ -1129,10 +1194,7 @@ pe_bottom_clear:
   ; floor below the leading edge
   lda ENT_BASE+4,x
   clc
-  adc #$03FF
-  lsr a
-  lsr a
-  lsr a
+  adc #$007F
   lsr a
   lsr a
   lsr a
@@ -1148,10 +1210,7 @@ pe_bottom_clear:
   ; no floor ahead: turn around only if standing on a floor under the center
   lda ENT_BASE+2,x
   clc
-  adc #$0200
-  lsr a
-  lsr a
-  lsr a
+  adc #$0040
   lsr a
   lsr a
   lsr a
@@ -1225,7 +1284,7 @@ uoe_stomp_slime:
   lda #$0100
 uoe_stomp_score:
   jsr add_score
-  lda #$FF60
+  lda #$FFEC
   sta PL_VY
   lda #$0000
   sta PL_GROUND
@@ -1288,13 +1347,13 @@ uoe_spring:
   beq uoe_spring_low
   cmp #$0002
   beq uoe_spring_high
-  lda #$FE40
+  lda #$FFC0
   bra uoe_spring_set
 uoe_spring_low:
-  lda #$FE80
+  lda #$FFC8
   bra uoe_spring_set
 uoe_spring_high:
-  lda #$FE00
+  lda #$FFB4
 uoe_spring_set:
   sta PL_VY
   lda #$0000
@@ -1341,31 +1400,31 @@ turret_fire:
   rep #$30
   lda ENT_BASE+2,x
   clc
-  adc #$0100
+  adc #$0020
   sta TMP_W0
   lda ENT_BASE+4,x
   clc
-  adc #$0100
+  adc #$0020
   sta TMP_W1
   lda ENT_BASE+14,x
   and #$0003
   beq tf_left
   cmp #$0001
   beq tf_right
-  lda #$0028
+  lda #$0005
   sta TMP_W2
   jsr spawn_projectile
-  lda #$FFD8
+  lda #$FFFB
   sta TMP_W2
   jsr spawn_projectile
   bra tf_sound
 tf_left:
-  lda #$FFD8
+  lda #$FFFB
   sta TMP_W2
   jsr spawn_projectile
   bra tf_sound
 tf_right:
-  lda #$0028
+  lda #$0005
   sta TMP_W2
   jsr spawn_projectile
 tf_sound:
@@ -1434,14 +1493,8 @@ upj_moved:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_COL
   lda PROJ_BASE+2,x
-  lsr a
-  lsr a
-  lsr a
   lsr a
   lsr a
   lsr a
@@ -1480,14 +1533,8 @@ proj_hits_player:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta TMP_W0
   lda PROJ_BASE+2,x
-  lsr a
-  lsr a
-  lsr a
   lsr a
   lsr a
   lsr a
@@ -1590,7 +1637,7 @@ update_playing:
   lda JOY_W
   and #PAD_LEFT
   beq up_chk_right
-  lda #$FFA0
+  lda #$FFF4
   sta PL_VX
   lda #$0001
   sta PL_FACING
@@ -1599,7 +1646,7 @@ up_chk_right:
   lda JOY_W
   and #PAD_RIGHT
   beq up_horiz_ready
-  lda #$0060
+  lda #$000C
   sta PL_VX
   lda #$0000
   sta PL_FACING
@@ -1610,7 +1657,7 @@ up_horiz_ready:
   lda NEW_W
   and #PAD_JUMP
   beq up_no_jump
-  lda #$FEA0
+  lda #$FFCD
   sta PL_VY
   lda #$0000
   sta PL_GROUND
@@ -1623,20 +1670,20 @@ up_no_jump:
   bne up_jump_held
   lda PL_VY
   bpl up_jump_held
-  cmp #$FFA0
+  cmp #$FFF4
   bcs up_jump_held
-  lda #$FFA0
+  lda #$FFF4
   sta PL_VY
 up_jump_held:
   ; gravity + terminal velocity
   lda PL_VY
   clc
-  adc #$000C
+  adc #$0002
   sta PL_VY
   bmi up_grav_done
-  cmp #$0140
+  cmp #$0028
   bcc up_grav_done
-  lda #$0140
+  lda #$0028
   sta PL_VY
 up_grav_done:
   jsr move_player_x
@@ -1645,17 +1692,14 @@ up_grav_done:
   jsr move_player_y
   ; falling off the map
   lda PL_Y
-  cmp #$3E80
+  cmp #$07D0
   bcc up_check_hazard
   jsr hurt_player
   bra up_after_hazard
 up_check_hazard:
   lda PL_X
   clc
-  adc #$0180
-  lsr a
-  lsr a
-  lsr a
+  adc #$0030
   lsr a
   lsr a
   lsr a
@@ -1666,10 +1710,7 @@ up_check_hazard:
   sta TMP_COL
   lda PL_Y
   clc
-  adc #$01C0
-  lsr a
-  lsr a
-  lsr a
+  adc #$0038
   lsr a
   lsr a
   lsr a
@@ -1718,11 +1759,11 @@ dw_draw_player:
   sta SPR_Y
   lda #$0000
   sta SPR_TILE
-  lda #$0030            ; OAM priority 3 so sprites draw in front of BG1
+  lda #$0020            ; OAM priority 2 so sprites draw in front of terrain
   sta SPR_ATTR
   lda PL_FACING
   beq dw_attr_ready
-  lda #$0070            ; priority 3 + horizontal flip
+  lda #$0060            ; priority 2 + horizontal flip
   sta SPR_ATTR
 dw_attr_ready:
   jsr add_spr16
@@ -1737,9 +1778,6 @@ dw_ent_loop:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sec
   sbc CAM_X
   bmi dw_ent_next
@@ -1747,9 +1785,6 @@ dw_ent_loop:
   bcs dw_ent_next
   sta SPR_X
   lda ENT_BASE+4,x
-  lsr a
-  lsr a
-  lsr a
   lsr a
   lsr a
   lsr a
@@ -1762,7 +1797,7 @@ dw_ent_loop:
   lda spr_tile_tbl,y
   sta SPR_TILE
   rep #$20
-  lda #$0030            ; OAM priority 3 so sprites draw in front of BG1
+  lda #$0020            ; OAM priority 2
   sta SPR_ATTR
   lda ENT_BASE,x
   and #$00FF
@@ -1771,7 +1806,7 @@ dw_ent_loop:
   lda ENT_BASE+14,x
   and #$0003
   bne dw_ent_attr_ready
-  lda #$0070            ; left-facing turret
+  lda #$0060            ; left-facing turret
   sta SPR_ATTR
 dw_ent_attr_ready:
   jsr add_spr16
@@ -1792,9 +1827,6 @@ dw_proj_loop:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sec
   sbc CAM_X
   sta SPR_X
@@ -1802,13 +1834,10 @@ dw_proj_loop:
   lsr a
   lsr a
   lsr a
-  lsr a
-  lsr a
-  lsr a
   sta SPR_Y
   lda #$0033
   sta SPR_TILE
-  lda #$0031
+  lda #$0021
   sta SPR_ATTR
   jsr add_spr8
   rep #$20
@@ -1821,10 +1850,43 @@ dw_proj_next:
   bne dw_proj_loop
   rts
 
+; Drift the placed Moving Cloud blocks across the sky as background sprites.
+draw_clouds:
+  rep #$30
+  ldx #$0000
+dc_loop:
+  lda CLOUD_BUF,x
+  cmp #$FFFF
+  beq dc_done
+  lda FRAME_W
+  lsr a
+  lsr a
+  clc
+  adc CLOUD_BUF,x
+  and #$00FF
+  sta SPR_X
+  lda CLOUD_BUF+2,x
+  sta SPR_Y
+  lda #CLOUD_SPR_TILE
+  sta SPR_TILE
+  lda #$0030            ; priority 3: behind terrain, in front of sky and hills
+  sta SPR_ATTR
+  jsr add_spr16
+  rep #$20
+  inx
+  inx
+  inx
+  inx
+  cpx #$0040
+  bne dc_loop
+dc_done:
+  rts
+
 build_oam:
   rep #$30
   jsr reset_oam
   jsr update_camera
+  jsr draw_clouds
   lda GAME_STATE
   cmp #STATE_TITLE
   bne bo_not_title
@@ -1933,6 +1995,16 @@ bo_end:
   const stageDmaLines = asset.stageDma.map(s =>
     `  .byte $${s.bank.toString(16).padStart(2, '0').toUpperCase()},$00,$${(s.addr & 0xFF).toString(16).padStart(2, '0').toUpperCase()},$${((s.addr >> 8) & 0xFF).toString(16).padStart(2, '0').toUpperCase()}`);
 
+  // Tile id -> BG map word (character index + high-priority bit on solid/hazard
+  // tiles so drifting clouds stay behind the terrain).
+  const tileWords = [];
+  for (let i = 0; i < 32; i++) {
+    const t = project.tiles[i];
+    const base = ((i >> 3) & 3) * 32 + (i & 7) * 2;
+    const hi = (t && (t.solid || t.hazard)) ? 0x2000 : 0;
+    tileWords.push('$' + (base | hi).toString(16).padStart(4, '0'));
+  }
+
   const fullCode = code + code2;
 
   const src = [
@@ -1955,6 +2027,7 @@ bo_end:
     'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
     'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08',
+    'tile_word_tbl:', '  .word ' + tileWords.join(','),
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
     `msg_win: .byte ${asset.messages.win.join(',')}`,

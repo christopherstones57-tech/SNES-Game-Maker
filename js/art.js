@@ -283,6 +283,66 @@ function tileCrystal() {
   return p;
 }
 
+// Background hill tiles (non-solid scenery, painted behind the stage).
+function tileHillTop() {
+  const p = blankPixels(0);
+  for (let x = 0; x < 16; x++) {
+    const t = Math.max(-1, Math.min(1, (x - 7.5) / 8));
+    const top = 3 + Math.round(5 * (1 - Math.cos(t * Math.PI / 2)));
+    for (let y = top; y < 16; y++) {
+      let c = 9;
+      if (y === top) c = 11;
+      else if (y === top + 1) c = 10;
+      else if (hash(x >> 1, y >> 1, 31) > 0.78) c = 10;
+      else if (hash(x >> 1, y >> 1, 37) < 0.12) c = 15;
+      px(p, x, y, c);
+    }
+  }
+  return p;
+}
+function tileHill() {
+  const p = blankPixels(9);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const h = hash(x >> 1, y >> 1, 41);
+    if (h > 0.8) px(p, x, y, 10);
+    else if (h < 0.13) px(p, x, y, 15);
+  }
+  return p;
+}
+function tileFarHillTop() {
+  const p = blankPixels(0);
+  for (let x = 0; x < 16; x++) {
+    const t = Math.max(-1, Math.min(1, (x - 7.5) / 8));
+    const top = 2 + Math.round(6 * (1 - Math.cos(t * Math.PI / 2)));
+    for (let y = top; y < 16; y++) {
+      let c = 14;
+      if (y === top) c = 11;
+      else if (y === top + 1) c = 10;
+      else if (hash(x >> 1, y >> 1, 47) > 0.84) c = 15;
+      px(p, x, y, c);
+    }
+  }
+  return p;
+}
+function tileFarHill() {
+  const p = blankPixels(14);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const h = hash(x >> 1, y >> 1, 53);
+    if (h > 0.84) px(p, x, y, 15);
+    else if (h < 0.12) px(p, x, y, 10);
+  }
+  return p;
+}
+function tileMovingCloud() {
+  const p = blankPixels(0);
+  ellipse(p, 5, 9, 4.2, 3, 1); ellipse(p, 10.5, 8.5, 4.4, 3.6, 1); ellipse(p, 8, 10.5, 6.2, 2.6, 1);
+  ellipse(p, 7, 7, 3.1, 2.3, 1);
+  for (let x = 3; x < 14; x++) if (p[12 * 16 + x] === 1) px(p, x, 13, 2);
+  // wind wisps so the block reads as a moving cloud in the editor
+  row(p, 6, 0, 3, 11); row(p, 10, 1, 3, 2); px(p, 9, 7, 2); px(p, 10, 7, 2);
+  return p;
+}
+
 export const PLATFORMER_TILE_DEFS = [
   ['Sky', false, false, tileSky],
   ['Grass', true, false, tileGrass],
@@ -300,7 +360,13 @@ export const PLATFORMER_TILE_DEFS = [
   ['Cloud', false, false, tileCloud],
   ['Castle', true, false, tileCastle],
   ['Crystal', false, false, tileCrystal],
+  ['Hill Top', false, false, tileHillTop],
+  ['Hill', false, false, tileHill],
+  ['Far Hill Top', false, false, tileFarHillTop],
+  ['Far Hill', false, false, tileFarHill],
+  ['Moving Cloud', false, false, tileMovingCloud],
 ];
+export const MOVING_CLOUD_TILE = 20;
 
 // ---------------------------------------------------------------------------
 // Shmup tiles (space palette indices 0-15)
@@ -776,10 +842,20 @@ function sprTurret() {
   return p;
 }
 
+function sprCloud() {
+  const p = blankPixels(0);
+  ellipse(p, 5, 9, 4.2, 3, 1); ellipse(p, 10.5, 8.5, 4.4, 3.6, 1); ellipse(p, 8, 10.5, 6.2, 2.6, 1);
+  ellipse(p, 7, 7, 3.1, 2.3, 1);
+  for (let x = 2; x < 15; x++) if (p[12 * 16 + x] === 1) px(p, x, 13, 2);
+  px(p, 9, 7, 2); px(p, 10, 7, 2);
+  return p;
+}
+
 const PLATFORMER_SPRITE_DEFS = [
   ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
   ['Goal Flag', sprFlag], ['Heart', sprHeart], ['Spiker', sprSpiker],
   ['Moving Platform', sprPlatform], ['Spring', sprSpring], ['Turret', sprTurret],
+  ['Cloud Sprite', sprCloud],
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
@@ -824,10 +900,11 @@ export const PALETTES = {
   shmup: { bg: BG_PALETTE_SHMUP, spr: SPR_PALETTE_SHMUP },
 };
 export const GRID = {
-  platformer: { cols: 64, rows: 16 },
+  platformer: { cols: 320, rows: 16 },
   shmup: { cols: 16, rows: 16 },
 };
-export const MAX_STAGES = 10;
+export const MAX_STAGES = 60;
+export const PLATFORMER_STARTER_STAGES = 20;
 export const MUSIC_OPTIONS = {
   platformer: { id: 'pixel-adventure', label: 'Adventure Theme' },
   shmup: { id: 'star-battle', label: 'Star Battle' },
@@ -870,14 +947,14 @@ function putEntity(level, c, r, id) {
   level.entities[r * level.cols + c] = id;
 }
 
-export function createStarterStage(type) {
+export function createStarterStage(type, stageNum = 0) {
   const level = emptyLevel(type);
-  if (type === 'platformer') buildPlatformerDemo(level);
+  if (type === 'platformer') buildPlatformerStageInto(level, ((stageNum | 0) % PLATFORMER_STARTER_STAGES + PLATFORMER_STARTER_STAGES) % PLATFORMER_STARTER_STAGES);
   else buildShmupDemo(level);
   return level;
 }
 
-export function createProject(type, name) {
+export function createProject(type, name, singleStage = false) {
   const isPlatformer = type === 'platformer';
   const project = {
     version: 1,
@@ -895,55 +972,253 @@ export function createProject(type, name) {
     },
     tiles: makeTiles(type),
     sprites: makeSprites(type),
-    levels: [createStarterStage(type)],
+    levels: isPlatformer
+      ? (singleStage ? [createStarterStage('platformer')] : createPlatformerCampaign())
+      : [createStarterStage(type)],
   };
   return project;
 }
 
-function buildPlatformerDemo(L) {
-  const cols = L.cols, rows = L.rows;
-  const groundRow = 13;
-  const gaps = new Set([20, 21, 22, 41, 42, 43]);
-  for (let c = 0; c < cols; c++) {
-    if (gaps.has(c)) { putTile(L, c, 14, 11); putTile(L, c, 15, 11); continue; }
-    putTile(L, c, groundRow, 1);
-    putTile(L, c, 14, 2);
-    putTile(L, c, 15, 2);
-  }
-  // Floating platforms
-  const plat = (c, r, w, t = 5) => { for (let i = 0; i < w; i++) putTile(L, c + i, r, t); };
-  plat(7, 9, 3);
-  plat(13, 7, 3, 3);
-  plat(25, 9, 3, 5);
-  plat(31, 10, 3, 3);
-  plat(46, 9, 3, 5);
-  plat(51, 7, 3, 6);
-  // Stair-step stone structure
-  putTile(L, 28, 12, 4); putTile(L, 29, 12, 4); putTile(L, 29, 11, 4); putTile(L, 30, 12, 4); putTile(L, 30, 11, 4); putTile(L, 30, 10, 4);
-  // Pipe and crate stack
-  putTile(L, 35, 12, 9); putTile(L, 36, 12, 9);
-  putTile(L, 37, 12, 10); putTile(L, 37, 11, 10);
-  // Castle gateway near the end (decorative solid arch with an open doorway)
-  for (let c = 56; c <= 59; c++) putTile(L, c, 8, 14);
-  for (let r = 9; r <= 12; r++) putTile(L, 59, r, 14);
-  // Spike strip + lava gap already placed
-  putTile(L, 45, 12, 7); putTile(L, 44, 12, 7);
-  // Clouds and crystals for scenery (non-solid)
-  for (const [c, r] of [[3, 3], [15, 2], [27, 4], [39, 3], [49, 2], [60, 4]]) putTile(L, c, r, 13);
-  for (const [c, r] of [[11, 5], [24, 6], [34, 5], [48, 4]]) putTile(L, c, r, 15);
+// ---------------------------------------------------------------------------
+// Starter platformer campaign: 20 long stages (320 tiles / 5120 px wide each),
+// assembled from 64-tile sections so every stage stays beatable.
+// ---------------------------------------------------------------------------
+const PLATFORMER_THEMES = [
+  { top: 1, fill: 2, platform: 5, solid: 4 },   // meadow
+  { top: 3, fill: 4, platform: 5, solid: 3 },   // brick ruins
+  { top: 4, fill: 12, platform: 5, solid: 4 },  // stone highlands
+  { top: 14, fill: 4, platform: 5, solid: 14 }, // castle
+  { top: 6, fill: 2, platform: 8, solid: 4 },   // gold & grate works
+];
+const PLATFORMER_SECTION_RECIPES = [
+  ['flat', 'pits3', 'stairs', 'sky'],
+  ['pipes', 'flat', 'pits3', 'spring'],
+  ['pits3', 'stairs', 'sky', 'pipes'],
+  ['spikes', 'flat', 'pits3', 'movers'],
+  ['sky', 'pipes', 'spikes', 'turrets'],
+  ['pits4', 'movers', 'stairs', 'spikes'],
+  ['spring', 'turrets', 'pits3', 'sky'],
+  ['pipes', 'movers', 'spikes', 'pits4'],
+  ['turrets', 'sky', 'stairs', 'movers'],
+  ['spikes', 'pits4', 'turrets', 'spring'],
+  ['movers', 'pipes', 'spikes', 'sky'],
+  ['pits4', 'turrets', 'spring', 'spikes'],
+  ['sky', 'movers', 'spikes', 'pits4'],
+  ['turrets', 'spikes', 'movers', 'pits4'],
+  ['movers', 'spikes', 'turrets', 'pits4'],
+  ['stairs', 'spring', 'pipes', 'movers'],
+  ['turrets', 'pits4', 'movers', 'spikes'],
+  ['spring', 'pipes', 'spikes', 'movers'],
+  ['pits4', 'sky', 'turrets', 'spikes'],
+  ['movers', 'pits4', 'turrets', 'spikes'],
+];
 
-  // Entities
-  putEntity(L, 2, 12, 6); // Start
-  putEntity(L, 57, 12, 5); // Goal under the castle arch
-  // Coins
-  for (const [c, r] of [[8, 8], [9, 8], [7, 10], [8, 10], [13, 6], [14, 6], [15, 6], [23, 9], [24, 9], [25, 8], [26, 9], [27, 9], [32, 9], [46, 8], [47, 8], [48, 8], [52, 6], [53, 6], [54, 6]])
-    putEntity(L, c, r, 3);
-  putEntity(L, 26, 8, 4); // Heart on a platform
-  // Enemies
-  for (const [c, r] of [[11, 12], [17, 12], [33, 12], [48, 12], [54, 12]]) putEntity(L, c, r, 1);
-  for (const [c, r] of [[38, 12], [50, 12], [55, 12]]) putEntity(L, c, r, 2);
-  // A last coin just before the castle arch
-  putEntity(L, 56, 11, 3);
+function createPlatformerCampaign() {
+  const stages = [];
+  for (let i = 0; i < PLATFORMER_STARTER_STAGES; i++) {
+    const level = emptyLevel('platformer');
+    buildPlatformerStageInto(level, i);
+    stages.push(level);
+  }
+  return stages;
+}
+
+function fillGround(L, base, th, a = 0, b = 63) {
+  for (let c = a; c <= b; c++) {
+    putTile(L, base + c, 13, th.top);
+    putTile(L, base + c, 14, th.fill);
+    putTile(L, base + c, 15, th.fill);
+  }
+}
+function carvePit(L, base, a, b) {
+  for (let c = a; c <= b; c++) {
+    putTile(L, base + c, 13, 11);
+    putTile(L, base + c, 14, 11);
+    putTile(L, base + c, 15, 11);
+  }
+}
+function putPlat(L, base, c, r, w, tile) {
+  for (let i = 0; i < w; i++) putTile(L, base + c + i, r, tile);
+}
+
+function secFlat(L, base, th, place, d) {
+  fillGround(L, base, th);
+  place(base + 14, 12, 3);
+  place(base + 16, 12, 3);
+  place(base + 18, 12, 3);
+  place(base + 36, 12, d >= 8 ? 2 : 1);
+  place(base + 50, 12, d >= 12 ? 2 : 1);
+}
+function secPits(L, base, th, place, d, w) {
+  fillGround(L, base, th);
+  carvePit(L, base, 18, 18 + w - 1);
+  carvePit(L, base, 42, 42 + w - 1);
+  place(base + 19, 10, 3);
+  place(base + 42 + Math.min(1, w - 1), 10, 3);
+  place(base + 43 + Math.min(1, w - 1), 10, 3);
+  place(base + 34, 12, d >= 6 ? 2 : 1);
+  place(base + 55, 12, 1);
+}
+function secStairs(L, base, th, place, d) {
+  fillGround(L, base, th);
+  const block = th.solid;
+  const col = (c, r0, r1) => { for (let r = r0; r <= r1; r++) putTile(L, base + c, r, block); };
+  col(17, 12, 12);
+  for (let c = 18; c <= 19; c++) col(c, 11, 12);
+  for (let c = 20; c <= 27; c++) col(c, 10, 12);
+  for (let c = 28; c <= 29; c++) col(c, 11, 12);
+  col(30, 12, 12);
+  place(base + 21, 9, 3);
+  place(base + 23, 9, 3);
+  place(base + 26, 9, 4);
+  place(base + 25, 9, d >= 7 ? 2 : 1);
+  place(base + 40, 12, 1);
+}
+function secSky(L, base, th, place, d) {
+  fillGround(L, base, th);
+  putPlat(L, base, 12, 11, 5, th.platform);
+  putPlat(L, base, 20, 9, 5, th.platform);
+  putPlat(L, base, 29, 11, 5, th.platform);
+  putPlat(L, base, 37, 9, 5, th.platform);
+  place(base + 13, 10, 3);
+  place(base + 15, 10, 3);
+  place(base + 22, 8, 4);
+  place(base + 31, 10, 3);
+  place(base + 45, 12, d >= 5 ? 2 : 1);
+}
+function secPipes(L, base, th, place, d) {
+  fillGround(L, base, th);
+  for (const c of [14, 15]) { putTile(L, base + c, 11, 9); putTile(L, base + c, 12, 9); }
+  putTile(L, base + 26, 11, 10); putTile(L, base + 26, 12, 10); putTile(L, base + 27, 12, 10);
+  for (const c of [40, 41]) for (let r = 10; r <= 12; r++) putTile(L, base + c, r, 9);
+  putTile(L, base + 52, 12, 10);
+  place(base + 14, 9, 3);
+  place(base + 40, 9, 3);
+  place(base + 21, 12, d >= 7 ? 2 : 1);
+  place(base + 34, 12, 1);
+  place(base + 47, 12, d >= 10 ? 2 : 1);
+}
+function secSpikes(L, base, th, place, d) {
+  fillGround(L, base, th);
+  for (let c = 18; c <= 19; c++) putTile(L, base + c, 12, 7);
+  for (let c = 34; c <= 36; c++) putTile(L, base + c, 12, 7);
+  place(base + 18, 10, 3);
+  place(base + 34, 10, 3);
+  place(base + 11, 12, 4);
+  place(base + 45, 12, d >= 6 ? 2 : 1);
+  place(base + 54, 12, 1);
+}
+function secSpring(L, base, th, place, d) {
+  fillGround(L, base, th);
+  putPlat(L, base, 19, 8, 7, th.platform);
+  place(base + 16, 12, 8, { power: 1 });
+  place(base + 21, 7, 4);
+  place(base + 23, 7, 3);
+  place(base + 42, 12, d >= 8 ? 2 : 1);
+  place(base + 52, 12, 3);
+}
+function secMovers(L, base, th, place, d) {
+  fillGround(L, base, th);
+  carvePit(L, base, 22, 26);
+  place(base + 22, 13, 7, { axis: 0, dist: 3, speed: 2 });
+  place(base + 24, 10, 3);
+  place(base + 11, 12, 1);
+  place(base + 38, 12, d >= 6 ? 2 : 1);
+  place(base + 52, 12, 1);
+}
+function secTurrets(L, base, th, place, d) {
+  fillGround(L, base, th);
+  place(base + 24, 12, 9, { face: 0, rate: 1 });
+  place(base + 44, 12, 9, { face: 0, rate: d >= 10 ? 2 : 1 });
+  place(base + 12, 12, 3);
+  place(base + 34, 11, 3);
+  place(base + 38, 12, d >= 8 ? 2 : 1);
+}
+function secFinish(L, base, th, place, d) {
+  fillGround(L, base, th);
+  // Decorative battlement high above the path near the goal
+  for (let c = 48; c <= 55; c++) putTile(L, base + c, 8, 14);
+  place(base + 28, 12, 3);
+  place(base + 30, 12, 3);
+  place(base + 38, 12, 4);
+  place(base + 22, 12, d >= 9 ? 2 : 1);
+}
+
+function addPlatformerBackdrop(L, index) {
+  const bg = (c, r, t) => {
+    if (c < 0 || c >= L.cols || r < 0 || r > 12) return;
+    const i = r * L.cols + c;
+    if ((L.tiles[i] | 0) === 0) L.tiles[i] = t;
+  };
+  // Distant purple hills along the horizon
+  for (let k = 0; k < 6; k++) {
+    const cx = 22 + k * 52 + Math.floor(hash(k, 3, index + 11) * 20);
+    const w = 7 + Math.floor(hash(k, 5, index + 17) * 6);
+    const top = 9 + Math.floor(hash(k, 7, index + 23) * 2);
+    for (let x = cx - w; x <= cx + w; x++) {
+      const t = 1 - Math.abs(x - cx) / (w + 1);
+      const r0 = top + Math.round(2 * (1 - t));
+      for (let r = r0; r <= 12; r++) bg(x, r, r === r0 ? 18 : 19);
+    }
+  }
+  // Nearer slate hills
+  for (let k = 0; k < 5; k++) {
+    const cx = 36 + k * 60 + Math.floor(hash(k, 13, index + 31) * 18);
+    const w = 5 + Math.floor(hash(k, 19, index + 37) * 5);
+    for (let x = cx - w; x <= cx + w; x++) {
+      const t = 1 - Math.abs(x - cx) / (w + 1);
+      const r0 = 10 + Math.round(2 * (1 - t));
+      for (let r = r0; r <= 12; r++) bg(x, r, r === r0 ? 16 : 17);
+    }
+  }
+  // Drifting cloud blocks high in the sky
+  for (let k = 0; k < 10; k++) {
+    const c = 10 + Math.floor(hash(k, 29, index + 41) * 300);
+    const r = 1 + Math.floor(hash(k, 31, index + 43) * 4);
+    bg(c, r, MOVING_CLOUD_TILE);
+  }
+  // Static cloud puffs
+  for (let k = 0; k < 5; k++) {
+    const c = 14 + Math.floor(hash(k, 41, index + 47) * 292);
+    const r = 2 + Math.floor(hash(k, 43, index + 53) * 3);
+    bg(c, r, 13);
+  }
+}
+
+function buildPlatformerStageInto(L, index) {
+  const d = ((index | 0) % PLATFORMER_STARTER_STAGES + PLATFORMER_STARTER_STAGES) % PLATFORMER_STARTER_STAGES;
+  const th = PLATFORMER_THEMES[Math.floor(d / 4) % PLATFORMER_THEMES.length];
+  const recipe = PLATFORMER_SECTION_RECIPES[d % PLATFORMER_SECTION_RECIPES.length];
+  let placed = 0;
+  const place = (col, row, id, props) => {
+    if (col < 5 || col > 315) return;
+    if (placed >= 29) return;
+    putEntity(L, col, row, id);
+    const idx = row * L.cols + col;
+    if (props) {
+      if (!L.entityProps) L.entityProps = {};
+      L.entityProps[idx] = { ...props };
+    }
+    placed++;
+  };
+  for (let s = 0; s < 4; s++) {
+    const base = s * 64;
+    const key = recipe[s];
+    if (key === 'flat') secFlat(L, base, th, place, d);
+    else if (key === 'pits3') secPits(L, base, th, place, d, 3);
+    else if (key === 'pits4') secPits(L, base, th, place, d, 4);
+    else if (key === 'stairs') secStairs(L, base, th, place, d);
+    else if (key === 'sky') secSky(L, base, th, place, d);
+    else if (key === 'pipes') secPipes(L, base, th, place, d);
+    else if (key === 'spikes') secSpikes(L, base, th, place, d);
+    else if (key === 'spring') secSpring(L, base, th, place, d);
+    else if (key === 'movers') secMovers(L, base, th, place, d);
+    else secTurrets(L, base, th, place, d);
+  }
+  secFinish(L, 256, th, place, d);
+  addPlatformerBackdrop(L, d);
+  putEntity(L, 2, 12, 6);   // Start
+  putEntity(L, 317, 12, 5); // Goal near the far right edge
 }
 
 function buildShmupDemo(L) {

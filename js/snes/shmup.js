@@ -48,6 +48,10 @@ export function buildShmupSource(project, asset) {
 ; ===========================================================================
 ; SHOOT 'EM UP GAME ENGINE
 ; ===========================================================================
+; The looping starfield needs no streaming, so the vblank hook is a no-op.
+vblank_stream:
+  rts
+
 game_init:
   rep #$30
   lda #$0000

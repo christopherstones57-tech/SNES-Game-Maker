@@ -1,17 +1,19 @@
-// Builds a ready-to-run 256 KiB LoROM .sfc image from a studio project.
+// Builds a ready-to-run 1 MiB LoROM .sfc image from a studio project.
 
 import { assemble } from './assembler.js';
 import {
   buildBgTiles, buildSpriteTiles, buildFontTiles, buildTilemapPlatformer, buildTilemapShmup,
-  buildCollision, buildPlatformerSpawns, buildShmupWaves, encodePalette, buildSpriteTileTable,
-  planStageLayout, PLATFORMER_STAGE_STRIDE, SHMUP_STAGE_STRIDE,
+  buildCollision, buildPlatformerSpawns, buildPlatformerClouds, buildShmupWaves, encodePalette,
+  buildSpriteTileTable, planStageLayout, PLATFORMER_STAGE_STRIDE, SHMUP_STAGE_STRIDE,
+  PLATFORMER_OFF_COLLISION, PLATFORMER_OFF_SPAWNS, PLATFORMER_OFF_CLOUDS,
 } from './encode.js';
+import { MOVING_CLOUD_TILE } from '../art.js';
 import { buildPlatformerSource } from './platformer.js';
 import { buildShmupSource } from './shmup.js';
 import { buildSpcBlob } from './spc.js';
 import { textToTiles, cleanTitle } from '../font.js';
 
-export const ROM_SIZE = 256 * 1024;
+export const ROM_SIZE = 1024 * 1024; // 8 Mbit LoROM: 32 banks (program in bank 0, stages in banks 1-31)
 
 function centerX(text) {
   return Math.max(4, Math.floor((256 - text.length * 8) / 2));
@@ -36,6 +38,9 @@ export function analyzeProject(project) {
       let platformTiles = 0;
       for (let i = 0; i < L.tiles.length; i++) if (L.tiles[i] && project.tiles[L.tiles[i]]?.solid) platformTiles++;
       if (platformTiles < 8) warnings.push(`${pre}Very little solid ground — add terrain so the hero has something to stand on.`);
+      let cloudCount = 0;
+      for (let i = 0; i < L.tiles.length; i++) if ((L.tiles[i] | 0) === MOVING_CLOUD_TILE) cloudCount++;
+      if (cloudCount > 16) warnings.push(`${pre}This stage has ${cloudCount} moving-cloud blocks; the SNES engine animates the first 16.`);
     } else {
       const waveCount = L.entities.reduce((n, v) => n + (v ? 1 : 0), 0);
       if (waveCount === 0) warnings.push(`${pre}No enemies or power-ups placed — the mission will end after 30 seconds with no opposition.`);
@@ -82,9 +87,11 @@ export function buildRom(project, { includeSource = false } = {}) {
     const blob = new Uint8Array(stageStride);
     if (isPlatformer) {
       blob.set(buildTilemapPlatformer(level), 0);
-      blob.set(buildCollision(project, level), 0x1000);
+      blob.set(buildCollision(project, level), PLATFORMER_OFF_COLLISION);
       const sp = buildPlatformerSpawns(project, level);
-      blob.set(sp.bytes.subarray(0, 0x100), 0x1400);
+      blob.set(sp.bytes.subarray(0, 0x100), PLATFORMER_OFF_SPAWNS);
+      const cl = buildPlatformerClouds(level);
+      blob.set(cl.bytes.subarray(0, 0x40), PLATFORMER_OFF_CLOUDS);
     } else {
       blob.set(buildTilemapShmup(level), 0);
       const wv = buildShmupWaves(project, level);
@@ -138,7 +145,7 @@ export function buildRom(project, { includeSource = false } = {}) {
   stageDma.forEach((slot, i) => {
     const fileOff = slot.bank * 0x8000 + (slot.addr - 0x8000);
     if (fileOff + stageBlobs[i].length > ROM_SIZE) {
-      throw new Error('Stage data does not fit in the 256 KiB ROM.');
+      throw new Error('Stage data does not fit in the 1 MiB ROM. Reduce the number of stages.');
     }
     rom.set(stageBlobs[i], fileOff);
   });
@@ -156,7 +163,7 @@ export function buildRom(project, { includeSource = false } = {}) {
   for (let i = 0; i < 21; i++) rom[0x7FC0 + i] = Math.max(0x20, Math.min(0x7E, titleAscii.charCodeAt(i) || 0x20));
   rom[0x7FD5] = 0x20; // LoROM, slow ROM
   rom[0x7FD6] = 0x00; // ROM only
-  rom[0x7FD7] = 0x08; // 2 Mbit = 256 KiB
+  rom[0x7FD7] = 0x0A; // 8 Mbit = 1 MiB
   rom[0x7FD8] = 0x00; // no SRAM
   rom[0x7FD9] = 0x01; // North America (NTSC)
   rom[0x7FDA] = 0x00; // license code
