@@ -31,6 +31,8 @@ jobs:
           Copy-Item index.html desktop/app/index.html -Force
           Copy-Item css desktop/app/css -Recurse -Force
           Copy-Item js desktop/app/js -Recurse -Force
+          Copy-Item favicon.png desktop/app/favicon.png -Force
+          Copy-Item apple-touch-icon.png desktop/app/apple-touch-icon.png -Force
 
       - name: Draw the app icon
         shell: pwsh
