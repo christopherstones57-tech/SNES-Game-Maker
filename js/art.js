@@ -1,0 +1,855 @@
+// Built-in 16-bit art: palettes, tiles, sprites and the two starter projects.
+
+export const SIZE = 16;
+
+export const BG_PALETTE_PLATFORMER = [
+  '#6ec6ff', '#ffffff', '#b8e8ff', '#1a7a3a', '#3fcf5a', '#9be564', '#7a4a1e', '#b87333',
+  '#e0a95a', '#5b6478', '#9aa5bd', '#d8e0f0', '#c8323c', '#f4c430', '#9b4dca', '#171a2b',
+];
+
+export const SPR_PALETTE_PLATFORMER = [
+  '#000000', '#ffffff', '#c9d4e8', '#7c8aa8', '#3e4a66', '#141826', '#ffd166', '#f6a43a',
+  '#ef476f', '#c9184a', '#4cc9f0', '#2a9df4', '#1d5fbf', '#7bd389', '#2fbf71', '#8e5bd9',
+];
+
+export const BG_PALETTE_SHMUP = [
+  '#05060f', '#ffffff', '#7fe7ff', '#1b2a6b', '#2a47b8', '#5b6cf0', '#7a3bd1', '#b967ff',
+  '#3b1e5e', '#1e3a4c', '#2c6e8f', '#6fd6c8', '#ffd166', '#ff8c42', '#e85d75', '#141b3d',
+];
+
+export const SPR_PALETTE_SHMUP = SPR_PALETTE_PLATFORMER.slice();
+SPR_PALETTE_SHMUP[2] = '#bfe9ff';
+SPR_PALETTE_SHMUP[3] = '#6f8fb8';
+SPR_PALETTE_SHMUP[4] = '#2c3f66';
+
+// ---------------------------------------------------------------------------
+// Pixel helpers
+// ---------------------------------------------------------------------------
+export function blankPixels(color = 0) {
+  return new Uint8Array(256).fill(color);
+}
+function px(p, x, y, c) {
+  if (x < 0 || y < 0 || x >= 16 || y >= 16) return;
+  p[y * 16 + x] = c;
+}
+function rect(p, x, y, w, h, c) {
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) px(p, xx, yy, c);
+}
+function ellipse(p, cx, cy, rx, ry, c) {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+    if (dx * dx + dy * dy <= 1) px(p, x, y, c);
+  }
+}
+function row(p, y, x1, x2, c) {
+  for (let x = x1; x <= x2; x++) px(p, x, y, c);
+}
+function outline(p, c = 5, eight = false) {
+  const src = p.slice();
+  const dirs = eight
+    ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+    : [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (src[y * 16 + x] !== 0) continue;
+    if (dirs.some(([dx, dy]) => {
+      const nx = x + dx, ny = y + dy;
+      return nx >= 0 && ny >= 0 && nx < 16 && ny < 16 && src[ny * 16 + nx] !== 0;
+    })) p[y * 16 + x] = c;
+  }
+  return p;
+}
+function hash(x, y, seed = 1) {
+  let h = (x * 374761393 + y * 668265263 + seed * 1442695041) >>> 0;
+  h = (h ^ (h >>> 13)) * 1274126177 >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function hexRows(rows) {
+  const p = new Uint8Array(256);
+  for (let y = 0; y < 16; y++) {
+    const r = (rows[y] || '').padEnd(16, '0');
+    for (let x = 0; x < 16; x++) {
+      const ch = r[x];
+      p[y * 16 + x] = parseInt(ch, 16) || 0;
+    }
+  }
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// Platformer tiles (background palette indices 0-15)
+// ---------------------------------------------------------------------------
+function tileSky() {
+  const p = blankPixels(0);
+  // Soft dithered horizon glow so flat sky feels 16-bit.
+  for (let y = 8; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (((x + y) % 4 === 0) || (y >= 12 && (x + y) % 2 === 0)) px(p, x, y, 2);
+  }
+  return p;
+}
+function tileGrass() {
+  const p = blankPixels(7);
+  const edge = [2, 1, 2, 1, 3, 2, 1, 2, 1, 2, 1, 3, 2, 1, 2, 1];
+  for (let x = 0; x < 16; x++) {
+    px(p, x, 0, 5);
+    px(p, x, 1, x % 3 === 0 ? 5 : 4);
+    for (let y = 2; y <= edge[x]; y++) px(p, x, y, y === edge[x] ? 3 : 4);
+  }
+  for (let y = 4; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const h = hash(x >> 1, y >> 1, 3);
+    if (h > 0.82) px(p, x, y, 6);
+    else if (h < 0.16) px(p, x, y, 8);
+  }
+  return p;
+}
+function tileDirt() {
+  const p = blankPixels(7);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const h = hash(x >> 1, y >> 1, 7);
+    if (h > 0.8) px(p, x, y, 6);
+    else if (h < 0.18) px(p, x, y, 8);
+    else if (h > 0.56 && h < 0.62) px(p, x, y, 13);
+  }
+  return p;
+}
+function tileBrick() {
+  const p = blankPixels(6);
+  for (let y = 0; y < 16; y++) {
+    const by = y % 4;
+    const off = (Math.floor(y / 4) % 2) * 4;
+    for (let x = 0; x < 16; x++) {
+      const bx = (x + off) % 8;
+      if (by === 3 || bx === 7) { px(p, x, y, 6); continue; }
+      px(p, x, y, 12);
+      if (by === 0 || bx === 0) px(p, x, y, 8);
+      if (by === 2 && bx > 0 && bx < 6) px(p, x, y, 9);
+    }
+  }
+  return p;
+}
+function tileStone() {
+  const p = blankPixels(9);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const edge = x === 0 || y === 0 || x === 15 || y === 15;
+    const cut = (x + y === 2) || (x + y === 29) || (x === 15 - y) && (x === 1 || x === 14);
+    if (edge) px(p, x, y, 15);
+    else if (x === 1 || y === 1) px(p, x, y, 11);
+    else if (x === 14 || y === 14) px(p, x, y, 10);
+    else px(p, x, y, hash(x >> 1, y >> 1, 11) > 0.7 ? 10 : 9);
+    if (cut) px(p, x, y, 10);
+  }
+  // chisel crack
+  px(p, 7, 5, 10); px(p, 8, 6, 10); px(p, 8, 7, 15); px(p, 9, 8, 10);
+  return p;
+}
+function tilePlatform() {
+  const p = blankPixels(9);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(p, x, y, y < 2 ? 11 : y < 4 ? 10 : y < 11 ? 9 : 15);
+  row(p, 0, 0, 15, 11);
+  row(p, 2, 0, 15, 15);
+  for (let x = 0; x < 16; x += 4) { px(p, x, 5, 13); px(p, x + 2, 9, 15); }
+  row(p, 12, 0, 15, 15);
+  for (let x = 1; x < 16; x += 4) row(p, 13, x, x + 1, 10);
+  return p;
+}
+function tileGold() {
+  const p = blankPixels(13);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (x === 0 || y === 0 || x === 15 || y === 15) px(p, x, y, 15);
+    else if (x === 1 || y === 1) px(p, x, y, 1);
+    else if (x === 14 || y === 14) px(p, x, y, 8);
+    else if (x === 2 || y === 2) px(p, x, y, 8);
+  }
+  // embossed star
+  const star = ['...X...', '..XXX..', 'XXXXXXX', '.XXXXX.', '..XXX..', '.XX.XX.', 'XX...XX'];
+  for (let sy = 0; sy < 7; sy++) for (let sx = 0; sx < 7; sx++) if (star[sy][sx] === 'X') px(p, 4 + sx, 4 + sy, (sx + sy) % 2 ? 1 : 8);
+  px(p, 11, 3, 1); px(p, 3, 11, 8);
+  return p;
+}
+function tileSpikes() {
+  const p = blankPixels(0);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const local = x % 4;
+    const top = local === 1 || local === 2 ? 3 : 6;
+    if (y >= 13) px(p, x, y, y === 13 ? 11 : 9);
+    if (y >= top && y < 13) {
+      if (y === top || local === 0 || local === 3) px(p, x, y, 15);
+      else px(p, x, y, local === 1 ? 11 : 10);
+    }
+  }
+  for (let x = 0; x < 16; x++) px(p, x, 15, x % 2 ? 15 : 9);
+  return p;
+}
+function tileGrate() {
+  const p = blankPixels(9);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const border = x === 0 || y === 0 || x === 15 || y === 15;
+    const bar = x % 4 === 0 || y % 4 === 0;
+    px(p, x, y, border ? 15 : bar ? 10 : 9);
+    if ((x % 4 === 1 && y % 4 === 1)) px(p, x, y, 15);
+    if ((x === 1 && y === 1) || (x === 13 && y === 1) || (x === 1 && y === 13) || (x === 13 && y === 13)) px(p, x, y, 13);
+  }
+  return p;
+}
+function tilePipe() {
+  const p = blankPixels(0);
+  for (let x = 2; x <= 13; x++) {
+    for (let y = 0; y < 16; y++) {
+      if (x === 2 || x === 13) px(p, x, y, 15);
+      else if (x === 3) px(p, x, y, 5);
+      else if (x === 4 || x === 5) px(p, x, y, 4);
+      else if (x === 11) px(p, x, y, 3);
+      else px(p, x, y, 4);
+    }
+  }
+  // rim
+  for (let x = 1; x <= 14; x++) {
+    row(p, 0, x, x, 15); row(p, 4, x, x, 15);
+    px(p, x, 1, x === 1 || x === 14 ? 15 : x <= 4 ? 5 : 4);
+    px(p, x, 2, x === 1 || x === 14 ? 15 : x <= 4 ? 4 : 3);
+    px(p, x, 3, x === 1 || x === 14 ? 15 : x <= 4 ? 4 : 3);
+  }
+  px(p, 5, 1, 1); px(p, 5, 2, 1);
+  return p;
+}
+function tileCrate() {
+  const p = blankPixels(7);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (x === 0 || y === 0 || x === 15 || y === 15) px(p, x, y, 6);
+    else if (x === 1 || y === 1) px(p, x, y, 8);
+    else px(p, x, y, 7);
+  }
+  for (let i = 2; i < 14; i++) { px(p, i, i, 6); px(p, 15 - i, i, 6); px(p, i + 1, i, 8); }
+  row(p, 7, 2, 2, 15); row(p, 7, 13, 13, 15); row(p, 7, 7, 8, 15);
+  for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]]) px(p, x, y, 8);
+  return p;
+}
+function tileLava() {
+  const p = blankPixels(12);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const wave = Math.sin((x + y * 0.7) * 0.9) + Math.cos((x * 0.4 - y) * 0.8);
+    if (y < 2 && wave > 0.2) px(p, x, y, 13);
+    else if (wave > 0.9) px(p, x, y, 13);
+    else if (wave < -0.8) px(p, x, y, 6);
+    else px(p, x, y, 12);
+    if (y === 0 && wave < -0.5) px(p, x, y, 0);
+  }
+  ellipse(p, 5, 6, 1.4, 1.1, 13); ellipse(p, 11, 11, 1.7, 1.3, 13);
+  px(p, 5, 6, 1); px(p, 11, 11, 1);
+  return p;
+}
+function tilePillar() {
+  const p = blankPixels(10);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (x < 2 || x > 13 || y < 2 || y > 13) px(p, x, y, 9);
+    else if (x === 2 || y === 2) px(p, x, y, 11);
+    else if (x === 13 || y === 13) px(p, x, y, 15);
+    else px(p, x, y, x % 3 === 0 ? 10 : 9);
+  }
+  for (let y = 3; y < 13; y++) { px(p, 5, y, 15); px(p, 6, y, 10); px(p, 10, y, 15); px(p, 11, y, 10); }
+  row(p, 0, 0, 15, 11); row(p, 15, 0, 15, 15);
+  for (const x of [3, 12]) { px(p, x, 1, 13); px(p, x, 14, 13); }
+  return p;
+}
+function tileCloud() {
+  const p = blankPixels(0);
+  ellipse(p, 5, 10, 4.2, 3, 1); ellipse(p, 10.5, 9, 4.6, 3.8, 1); ellipse(p, 8, 11, 6.4, 2.8, 1);
+  ellipse(p, 7, 8, 3.2, 2.4, 1);
+  for (let x = 2; x < 15; x++) if (p[13 * 16 + x] === 1) px(p, x, 14, 2);
+  px(p, 9, 7, 2); px(p, 10, 7, 2); px(p, 11, 8, 2);
+  return p;
+}
+function tileCastle() {
+  const p = blankPixels(14);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const by = y % 4, off = (Math.floor(y / 4) % 2) * 4, bx = (x + off) % 8;
+    if (by === 3 || bx === 7) px(p, x, y, 15);
+    else px(p, x, y, (by === 0 || bx === 0) ? 10 : 14);
+    if (by === 2 && bx >= 2 && bx <= 5) px(p, x, y, 2);
+  }
+  return p;
+}
+function tileCrystal() {
+  const p = blankPixels(0);
+  const shard = (cx, top, bot, w, c1, c2) => {
+    for (let y = top; y <= bot; y++) {
+      const t = (y - top) / Math.max(1, bot - top);
+      const half = Math.max(0, Math.min(w, Math.round(w * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.08)))));
+      for (let x = cx - half; x <= cx + half; x++) px(p, x, y, x < cx ? c1 : c2);
+    }
+    px(p, cx - 1, top + 2, 1);
+  };
+  shard(5, 4, 15, 3, 2, 14); shard(11, 2, 15, 3, 11, 14); shard(8, 7, 15, 2, 2, 11);
+  px(p, 3, 14, 1); px(p, 12, 1, 1);
+  return p;
+}
+
+export const PLATFORMER_TILE_DEFS = [
+  ['Sky', false, false, tileSky],
+  ['Grass', true, false, tileGrass],
+  ['Dirt', true, false, tileDirt],
+  ['Brick', true, false, tileBrick],
+  ['Stone', true, false, tileStone],
+  ['Platform', true, false, tilePlatform],
+  ['Gold Block', true, false, tileGold],
+  ['Spikes', false, true, tileSpikes],
+  ['Grate', true, false, tileGrate],
+  ['Pipe', true, false, tilePipe],
+  ['Crate', true, false, tileCrate],
+  ['Lava', false, true, tileLava],
+  ['Pillar', true, false, tilePillar],
+  ['Cloud', false, false, tileCloud],
+  ['Castle', true, false, tileCastle],
+  ['Crystal', false, false, tileCrystal],
+];
+
+// ---------------------------------------------------------------------------
+// Shmup tiles (space palette indices 0-15)
+// ---------------------------------------------------------------------------
+function starTile(seed, count, bright = false) {
+  const p = blankPixels(0);
+  let placed = 0;
+  for (let i = 0; i < 400 && placed < count; i++) {
+    const x = Math.floor(hash(i, 3, seed) * 16), y = Math.floor(hash(i, 9, seed) * 16);
+    if (p[y * 16 + x] !== 0) continue;
+    const h = hash(i, 17, seed);
+    px(p, x, y, h > 0.86 ? 1 : h > 0.55 ? 2 : 10);
+    placed++;
+  }
+  if (bright) {
+    const flare = (x, y, c) => { px(p, x, y, 1); px(p, x - 1, y, c); px(p, x + 1, y, c); px(p, x, y - 1, c); px(p, x, y + 1, c); };
+    flare(4, 4, 12); flare(12, 11, 7); px(p, 2, 12, 2); px(p, 13, 2, 1);
+  }
+  return p;
+}
+function nebulaTile(colors, seed) {
+  const p = blankPixels(0);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const u = (x / 16) * Math.PI * 2, v = (y / 16) * Math.PI * 2;
+    let d = 0.5 + 0.32 * Math.sin(u + seed * 0.7) * Math.cos(v - seed * 0.4) + 0.22 * Math.sin(u * 2 + v + seed) + (hash(x, y, seed) - 0.5) * 0.28;
+    if (d > 0.86) px(p, x, y, colors[2]);
+    else if (d > 0.63) px(p, x, y, colors[1]);
+    else if (d > 0.48) { if ((x + y) % 2 === 0) px(p, x, y, colors[0]); }
+    else if (d > 0.42) { if ((x + y) % 4 === 0) px(p, x, y, colors[0]); }
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = Math.floor(hash(i, 4, seed + 2) * 16), y = Math.floor(hash(i, 8, seed + 2) * 16);
+    if (p[y * 16 + x] === 0) px(p, x, y, 1);
+  }
+  return p;
+}
+function tilePlanet() {
+  const p = blankPixels(0);
+  // ring behind
+  for (let a = 0; a < 360; a += 2) {
+    const rad = a * Math.PI / 180;
+    const x = Math.round(8 + Math.cos(rad) * 7.2), y = Math.round(9 + Math.sin(rad) * 2.8);
+    if (x >= 0 && x < 16 && y >= 0 && y < 16) px(p, x, y, (a % 10 < 5) ? 11 : 10);
+  }
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dx = (x + 0.5 - 8) / 5.4, dy = (y + 0.5 - 8) / 5.4;
+    if (dx * dx + dy * dy <= 1) {
+      const band = Math.sin((y + Math.sin(x * 0.6) * 1.2) * 1.2) > 0.2;
+      let c = band ? 13 : 12;
+      if (dx + dy * 0.4 > 0.55) c = band ? 9 : 14;
+      if (dx + dy * 0.4 > 1.05) c = 8;
+      if (dx < -0.5 && dy < -0.4) c = 1;
+      px(p, x, y, c);
+    }
+  }
+  // ring in front
+  for (let x = 3; x <= 12; x++) {
+    const y = Math.round(9 + Math.sin((x - 3) / 9 * Math.PI) * 2.4);
+    if (y >= 0 && y < 16) px(p, x, y, x % 3 === 0 ? 1 : 11);
+  }
+  return p;
+}
+function tileAsteroid() {
+  const p = blankPixels(0);
+  const rocks = [[6, 7, 4.1, 3.6], [11, 11, 2.8, 2.5], [11, 4, 2.2, 2.0], [4, 12, 1.8, 1.6]];
+  for (const [cx, cy, rx, ry] of rocks) {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy <= 1) {
+        let c = 10;
+        if (dx + dy > 0.55) c = 9;
+        if (dx + dy < -0.65) c = 11;
+        if (dx * dx + dy * dy > 0.72 && dx + dy < -0.1) c = 1;
+        px(p, x, y, c);
+      }
+    }
+  }
+  ellipse(p, 5, 6, 1.2, 1, 9); ellipse(p, 11, 11, 0.9, 0.8, 15);
+  return p;
+}
+function tileStation() {
+  const p = blankPixels(15);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (x === 0 || y === 0 || x === 15 || y === 15) px(p, x, y, 10);
+    else if (x === 1 || y === 1) px(p, x, y, 11);
+    else if (x === 7 || y === 7) px(p, x, y, 9);
+    else px(p, x, y, 15);
+  }
+  row(p, 7, 2, 13, 10); row(p, 8, 2, 13, 9);
+  for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]]) { px(p, x, y, 1); px(p, x + 1, y, 11); }
+  rect(p, 10, 10, 3, 2, 12); px(p, 11, 10, 1); px(p, 10, 11, 13);
+  return p;
+}
+function tileHull() {
+  const p = blankPixels(15);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const seam = y % 8 === 0;
+    if (seam) px(p, x, y, 10);
+    else if (y % 8 === 1) px(p, x, y, 11);
+    else if (x === 0 || x === 15) px(p, x, y, 9);
+    else px(p, x, y, 15);
+  }
+  for (const y of [3, 11]) for (let x = 2; x < 16; x += 4) px(p, x, y, 2);
+  for (let i = 0; i < 6; i++) px(p, 2 + i, 12 + i, 10);
+  return p;
+}
+function tileWarp() {
+  const p = blankPixels(0);
+  for (let i = 0; i < 7; i++) {
+    const y = 1 + i * 2 + Math.floor(hash(i, 2, 31) * 2);
+    const x = Math.floor(hash(i, 5, 31) * 9);
+    const len = 4 + Math.floor(hash(i, 7, 31) * 6);
+    for (let xx = x; xx < Math.min(16, x + len); xx++) px(p, xx, y, xx === x ? 1 : (i % 2 ? 2 : 10));
+  }
+  px(p, 2, 0, 1); px(p, 13, 15, 2);
+  return p;
+}
+function tileComet() {
+  const p = blankPixels(0);
+  for (let i = 0; i < 12; i++) {
+    const x = 14 - i, y = 2 + Math.floor(i * 0.8);
+    if (x >= 1 && y < 15) {
+      px(p, x, y, i < 3 ? 12 : i < 7 ? 2 : 5);
+      if (i % 3 === 0) px(p, x, y + 1, 10);
+      if (i % 4 === 1) px(p, x - 1, y, 4);
+    }
+  }
+  ellipse(p, 5, 12, 2.4, 2.4, 12); ellipse(p, 5, 12, 1.4, 1.4, 1); px(p, 7, 14, 13); px(p, 4, 10, 13);
+  return p;
+}
+function tileGalaxy() {
+  const p = blankPixels(0);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dx = x + 0.5 - 8, dy = y + 0.5 - 8;
+    const r = Math.sqrt(dx * dx + dy * dy);
+    const theta = Math.atan2(dy, dx);
+    const arm = Math.sin(theta * 2 - r * 1.15);
+    const arm2 = Math.sin(theta * 2 - r * 1.15 + Math.PI);
+    if (r < 1.6) px(p, x, y, 1);
+    else if (arm > 0.82 - r * 0.035) px(p, x, y, r < 4.5 ? 7 : 6);
+    else if (arm2 > 0.86 - r * 0.035) px(p, x, y, r < 4 ? 5 : 4);
+    else if (arm > 0.5 && (x + y) % 2 === 0) px(p, x, y, 8);
+  }
+  px(p, 3, 3, 1); px(p, 13, 12, 2); px(p, 12, 4, 1);
+  return p;
+}
+function tileCrystalField() {
+  const p = blankPixels(0);
+  const gem = (cx, cy, r, c1, c2) => {
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+      if (Math.abs(x) + Math.abs(y) <= r) px(p, cx + x, cy + y, x + y < 0 ? c1 : c2);
+    }
+    px(p, cx - 1, cy - 1, 1);
+  };
+  gem(5, 6, 3, 2, 5); gem(11, 10, 4, 11, 4); gem(11, 4, 2, 7, 6); gem(4, 12, 2, 5, 8);
+  return p;
+}
+function tileVoid() {
+  const p = blankPixels(0);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if ((x + y * 2) % 8 === 0) px(p, x, y, 15);
+    else if ((x * 2 - y + 32) % 8 === 0) px(p, x, y, 8);
+    else if (hash(x, y, 71) > 0.93) px(p, x, y, 10);
+  }
+  return p;
+}
+function tileGrid() {
+  const p = blankPixels(0);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (x === 0 || y === 0) px(p, x, y, 5);
+    else if (x === 1 || y === 1) px(p, x, y, 4);
+    else if (x === 8 || y === 8) px(p, x, y, 3);
+    else if (x % 8 === 4 && y % 8 === 4) px(p, x, y, 2);
+  }
+  return p;
+}
+
+export const SHMUP_TILE_DEFS = [
+  ['Deep Space', false, false, () => starTile(1, 5)],
+  ['Starfield', false, false, () => starTile(2, 14)],
+  ['Blue Nebula', false, false, () => nebulaTile([3, 4, 5], 1)],
+  ['Violet Nebula', false, false, () => nebulaTile([8, 6, 7], 2)],
+  ['Planet', false, false, tilePlanet],
+  ['Asteroids', false, false, tileAsteroid],
+  ['Station', false, false, tileStation],
+  ['Hull Plate', false, false, tileHull],
+  ['Warp Trail', false, false, tileWarp],
+  ['Comet', false, false, tileComet],
+  ['Red Cloud', false, false, () => nebulaTile([8, 14, 12], 3)],
+  ['Galaxy', false, false, tileGalaxy],
+  ['Crystal Field', false, false, tileCrystalField],
+  ['Bright Stars', false, false, () => starTile(4, 3, true)],
+  ['Void', false, false, tileVoid],
+  ['Energy Grid', false, false, tileGrid],
+];
+
+// ---------------------------------------------------------------------------
+// Sprites (sprite palette indices 0-15, 0 = transparent)
+// ---------------------------------------------------------------------------
+function sprHero() {
+  const p = blankPixels(0);
+  // legs and boots
+  rect(p, 5, 11, 3, 4, 12); rect(p, 9, 11, 3, 4, 12);
+  rect(p, 4, 14, 4, 2, 4); rect(p, 9, 14, 4, 2, 4);
+  // torso
+  rect(p, 4, 7, 8, 5, 8); rect(p, 4, 7, 2, 5, 9);
+  rect(p, 6, 9, 5, 3, 11); px(p, 7, 9, 7); px(p, 10, 9, 7); row(p, 11, 6, 10, 12);
+  // arms
+  rect(p, 2, 8, 2, 4, 6); rect(p, 12, 8, 2, 4, 6); px(p, 2, 11, 8); px(p, 13, 11, 8);
+  rect(p, 2, 8, 2, 2, 8); rect(p, 12, 8, 2, 2, 8);
+  // head
+  ellipse(p, 8, 4.3, 3.7, 3.7, 6);
+  // cap
+  ellipse(p, 8, 2.7, 4.3, 2.4, 8); row(p, 3, 8, 13, 8); row(p, 3, 4, 7, 9); px(p, 12, 3, 1);
+  px(p, 10, 4, 5); px(p, 11, 4, 5); px(p, 9, 3, 8);
+  px(p, 6, 5, 7); px(p, 11, 5, 7);
+  outline(p, 5);
+  return p;
+}
+function sprSlime() {
+  const p = blankPixels(0);
+  ellipse(p, 8, 11, 6.3, 5.2, 13);
+  ellipse(p, 8, 13.5, 5.4, 3.2, 14);
+  // face
+  px(p, 5, 9, 5); px(p, 6, 9, 5); px(p, 6, 10, 5);
+  px(p, 10, 9, 5); px(p, 11, 9, 5); px(p, 10, 10, 5);
+  px(p, 5, 8, 1); px(p, 6, 8, 1); px(p, 10, 8, 1); px(p, 11, 8, 1);
+  row(p, 12, 7, 9, 5); px(p, 8, 11, 5);
+  px(p, 4, 6, 1); px(p, 5, 5, 1);
+  outline(p, 5);
+  return p;
+}
+function sprCoin() {
+  const p = blankPixels(0);
+  ellipse(p, 8, 8, 5.7, 6.5, 6);
+  ellipse(p, 8.4, 8, 4.2, 5.1, 7);
+  ellipse(p, 8.4, 8, 2.6, 3.5, 6);
+  rect(p, 7, 6, 2, 5, 1);
+  px(p, 5, 5, 1); px(p, 6, 4, 1); px(p, 5, 6, 1);
+  outline(p, 5);
+  return p;
+}
+function sprFlag() {
+  const p = blankPixels(0);
+  rect(p, 3, 1, 2, 14, 2); rect(p, 3, 1, 1, 14, 1);
+  rect(p, 2, 14, 5, 2, 4); px(p, 2, 14, 3);
+  // waving flag
+  for (let y = 2; y <= 9; y++) {
+    const wave = Math.round(Math.sin(y * 0.9) * 1.2);
+    for (let x = 5; x <= 13 - Math.max(0, y - 6); x++) {
+      const edge = x === 5 || y === 2 || y === 9 || x === 13 - Math.max(0, y - 6);
+      px(p, x + (x > 6 ? wave : 0), y, edge ? 9 : (y < 5 ? 8 : 9));
+    }
+  }
+  px(p, 8, 4, 1); px(p, 9, 5, 1); px(p, 8, 6, 1); px(p, 7, 5, 1);
+  outline(p, 5);
+  return p;
+}
+function sprHeart() {
+  const p = blankPixels(0);
+  ellipse(p, 5.4, 6, 3.3, 3.1, 8); ellipse(p, 10.6, 6, 3.3, 3.1, 8);
+  for (let y = 6; y <= 14; y++) {
+    const half = Math.max(0, 6.5 - (y - 6) * 0.95);
+    for (let x = Math.round(8 - half); x <= Math.round(8 + half) - 1; x++) px(p, x, y, y > 10 ? 9 : 8);
+  }
+  px(p, 4, 5, 1); px(p, 5, 4, 1); px(p, 4, 6, 1); px(p, 6, 5, 1);
+  outline(p, 5);
+  return p;
+}
+function sprSpiker() {
+  const p = blankPixels(0);
+  // spines
+  for (const [x, y] of [[2, 6], [5, 4], [8, 3], [11, 4], [13, 6], [3, 10], [12, 10]]) {
+    px(p, x, y, 2); px(p, x, y + 1, 1); px(p, x + (x < 8 ? 1 : -1), y + 2, 2);
+  }
+  ellipse(p, 8, 10.5, 5.8, 4.2, 9);
+  ellipse(p, 8, 9.5, 4.6, 2.6, 8);
+  // eyes
+  px(p, 5, 9, 1); px(p, 6, 9, 5); px(p, 10, 9, 5); px(p, 11, 9, 1);
+  row(p, 12, 6, 9, 5); px(p, 7, 11, 1); px(p, 8, 11, 1);
+  row(p, 14, 4, 5, 5); row(p, 14, 10, 11, 5);
+  outline(p, 5);
+  return p;
+}
+
+function sprShip() {
+  const p = blankPixels(0);
+  // swept wings
+  row(p, 8, 5, 10, 11);
+  row(p, 9, 3, 12, 11);
+  row(p, 10, 1, 14, 12);
+  row(p, 11, 1, 14, 11);
+  row(p, 12, 2, 4, 8); row(p, 12, 11, 13, 8);
+  row(p, 13, 3, 4, 9); row(p, 13, 11, 12, 9);
+  // fuselage
+  rect(p, 6, 3, 4, 11, 1); rect(p, 5, 5, 6, 8, 2); rect(p, 7, 2, 2, 2, 2);
+  rect(p, 6, 6, 4, 7, 1); rect(p, 6, 4, 4, 2, 1);
+  // cockpit
+  rect(p, 7, 5, 2, 4, 10); px(p, 7, 5, 1); px(p, 8, 7, 11);
+  // wing accents
+  px(p, 3, 10, 8); px(p, 4, 10, 8); px(p, 11, 10, 8); px(p, 12, 10, 8);
+  px(p, 2, 11, 13); px(p, 13, 11, 13);
+  // engines
+  rect(p, 6, 14, 1, 2, 7); rect(p, 9, 14, 1, 2, 7); px(p, 7, 14, 7); px(p, 8, 14, 7);
+  outline(p, 5);
+  return p;
+}
+function sprScout() {
+  const p = blankPixels(0);
+  ellipse(p, 8, 8, 6.2, 3.2, 9);
+  ellipse(p, 8, 7, 6.2, 2.8, 8);
+  ellipse(p, 8, 7.5, 2.7, 2.7, 10);
+  ellipse(p, 8, 7, 1.5, 1.5, 1); px(p, 7, 8, 11);
+  row(p, 10, 2, 5, 9); row(p, 10, 10, 13, 9); row(p, 11, 4, 5, 5); row(p, 11, 10, 11, 5);
+  px(p, 3, 7, 1); px(p, 12, 7, 1);
+  outline(p, 5);
+  return p;
+}
+function sprWeaver() {
+  const p = blankPixels(0);
+  // wings
+  row(p, 6, 4, 11, 10); row(p, 7, 1, 14, 10); row(p, 8, 1, 14, 11); row(p, 9, 3, 12, 11); row(p, 10, 5, 6, 12); row(p, 10, 9, 10, 12);
+  // body
+  ellipse(p, 8, 8, 2.6, 5.2, 14); ellipse(p, 8, 6, 2, 2, 13);
+  px(p, 7, 5, 1); px(p, 9, 5, 1); rect(p, 7, 10, 2, 2, 13);
+  px(p, 2, 8, 2); px(p, 13, 8, 2); px(p, 2, 7, 1); px(p, 13, 7, 1);
+  outline(p, 5);
+  return p;
+}
+function sprTank() {
+  const p = blankPixels(0);
+  rect(p, 2, 4, 12, 8, 15); rect(p, 3, 5, 10, 6, 3);
+  rect(p, 4, 6, 8, 4, 4); rect(p, 1, 6, 2, 4, 4); rect(p, 13, 6, 2, 4, 4);
+  ellipse(p, 8, 8, 2.5, 2.5, 7); ellipse(p, 8, 8, 1.3, 1.3, 1);
+  // cannons
+  rect(p, 3, 12, 2, 3, 9); rect(p, 11, 12, 2, 3, 9); px(p, 3, 15, 8); px(p, 12, 15, 8);
+  px(p, 4, 5, 1); px(p, 11, 10, 1); px(p, 2, 4, 2); px(p, 13, 11, 5);
+  outline(p, 5);
+  return p;
+}
+function sprPowerup() {
+  const p = blankPixels(0);
+  ellipse(p, 8, 8, 6.2, 6.2, 6);
+  ellipse(p, 8, 8, 4.5, 4.5, 1);
+  ellipse(p, 8, 8, 3.5, 3.5, 6);
+  rect(p, 7, 5, 2, 6, 1); rect(p, 5, 7, 6, 2, 1);
+  px(p, 4, 4, 1); px(p, 12, 12, 7); px(p, 5, 11, 7);
+  outline(p, 5);
+  return p;
+}
+function sprAsteroid() {
+  const p = blankPixels(0);
+  ellipse(p, 8, 8.5, 6.4, 5.8, 3);
+  ellipse(p, 6, 6, 3.4, 2.6, 2);
+  ellipse(p, 10.5, 11, 3.2, 3, 4);
+  ellipse(p, 5, 10, 1.3, 1.1, 4); ellipse(p, 11, 5, 1.3, 1.1, 4); px(p, 8, 9, 4);
+  px(p, 4, 5, 2); px(p, 5, 4, 1); px(p, 11, 12, 2);
+  outline(p, 5);
+  return p;
+}
+
+const PLATFORMER_SPRITE_DEFS = [
+  ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
+  ['Goal Flag', sprFlag], ['Heart', sprHeart], ['Spiker', sprSpiker],
+];
+const SHMUP_SPRITE_DEFS = [
+  ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
+  ['Tank', sprTank], ['Power-Up', sprPowerup], ['Asteroid', sprAsteroid],
+];
+
+export const PLATFORMER_ENTITIES = [
+  { id: 1, key: 'slime', name: 'Slime', sprite: 1 },
+  { id: 2, key: 'spiker', name: 'Spiker', sprite: 5 },
+  { id: 3, key: 'coin', name: 'Coin', sprite: 2 },
+  { id: 4, key: 'heart', name: 'Heart', sprite: 4 },
+  { id: 5, key: 'goal', name: 'Goal', sprite: 3 },
+  { id: 6, key: 'start', name: 'Start', sprite: 0 },
+];
+export const SHMUP_ENTITIES = [
+  { id: 1, key: 'scout', name: 'Scout', sprite: 1 },
+  { id: 2, key: 'weaver', name: 'Weaver', sprite: 2 },
+  { id: 3, key: 'tank', name: 'Tank', sprite: 3 },
+  { id: 4, key: 'asteroid', name: 'Asteroid', sprite: 5 },
+  { id: 5, key: 'powerup', name: 'Power-Up', sprite: 4 },
+];
+
+export const TILE_DEFS = {
+  platformer: PLATFORMER_TILE_DEFS,
+  shmup: SHMUP_TILE_DEFS,
+};
+export const SPRITE_DEFS = {
+  platformer: PLATFORMER_SPRITE_DEFS,
+  shmup: SHMUP_SPRITE_DEFS,
+};
+export const ENTITIES = {
+  platformer: PLATFORMER_ENTITIES,
+  shmup: SHMUP_ENTITIES,
+};
+export const PALETTES = {
+  platformer: { bg: BG_PALETTE_PLATFORMER, spr: SPR_PALETTE_PLATFORMER },
+  shmup: { bg: BG_PALETTE_SHMUP, spr: SPR_PALETTE_SHMUP },
+};
+export const GRID = {
+  platformer: { cols: 64, rows: 16 },
+  shmup: { cols: 16, rows: 16 },
+};
+export const TYPE_INFO = {
+  platformer: {
+    label: 'Platformer', icon: '🏃', tag: 'Side-scrolling action',
+    desc: 'Run, jump, stomp enemies and grab coins. Paint 16×16 terrain, place hazards and build a level up to four screens wide.',
+  },
+  shmup: {
+    label: 'Space Shooter', icon: '🚀', tag: 'Vertical shoot ’em up',
+    desc: 'Auto-fire at waves of alien ships, dodge asteroids and collect power-ups. Paint a looping starfield and direct enemy waves.',
+  },
+};
+
+export function makeTiles(type) { return TILE_DEFS[type].map(([name, solid, hazard, fn]) => ({ name, solid, hazard, pixels: Array.from(fn()) })); }
+export function makeSprites(type) { return SPRITE_DEFS[type].map(([name, fn]) => ({ name, pixels: Array.from(fn()) })); }
+
+// ---------------------------------------------------------------------------
+// Starter projects
+// ---------------------------------------------------------------------------
+function emptyLevel(type) {
+  const { cols, rows } = GRID[type];
+  return {
+    cols, rows,
+    tiles: new Array(cols * rows).fill(0),
+    entities: new Array(cols * rows).fill(0), // entity type id per cell (0 = none)
+  };
+}
+function putTile(level, c, r, t) {
+  if (c >= 0 && r >= 0 && c < level.cols && r < level.rows) level.tiles[r * level.cols + c] = t;
+}
+function putEntity(level, c, r, id) {
+  if (c < 0 || r < 0 || c >= level.cols || r >= level.rows) return;
+  // Only one Start and one Goal in platformers.
+  if (id === 5 || id === 6) {
+    for (let i = 0; i < level.entities.length; i++) if (level.entities[i] === id) level.entities[i] = 0;
+  }
+  level.entities[r * level.cols + c] = id;
+}
+
+export function createProject(type, name) {
+  const isPlatformer = type === 'platformer';
+  const info = TYPE_INFO[type];
+  const project = {
+    version: 1,
+    id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    type,
+    name: name || (isPlatformer ? 'Pixel Quest' : 'Star Raider'),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    settings: isPlatformer
+      ? { title: 'PIXEL QUEST', lives: 3 }
+      : { title: 'STAR RAIDER', lives: 3, scrollSpeed: 1 },
+    palettes: {
+      bg: PALETTES[type].bg.slice(),
+      spr: PALETTES[type].spr.slice(),
+    },
+    tiles: makeTiles(type),
+    sprites: makeSprites(type),
+    level: emptyLevel(type),
+  };
+  if (isPlatformer) buildPlatformerDemo(project.level);
+  else buildShmupDemo(project.level);
+  return project;
+}
+
+function buildPlatformerDemo(L) {
+  const cols = L.cols, rows = L.rows;
+  const groundRow = 13;
+  const gaps = new Set([20, 21, 22, 41, 42, 43]);
+  for (let c = 0; c < cols; c++) {
+    if (gaps.has(c)) { putTile(L, c, 14, 11); putTile(L, c, 15, 11); continue; }
+    putTile(L, c, groundRow, 1);
+    putTile(L, c, 14, 2);
+    putTile(L, c, 15, 2);
+  }
+  // Floating platforms
+  const plat = (c, r, w, t = 5) => { for (let i = 0; i < w; i++) putTile(L, c + i, r, t); };
+  plat(7, 9, 3);
+  plat(13, 7, 3, 3);
+  plat(25, 9, 3, 5);
+  plat(31, 10, 3, 3);
+  plat(46, 9, 3, 5);
+  plat(51, 7, 3, 6);
+  // Stair-step stone structure
+  putTile(L, 28, 12, 4); putTile(L, 29, 12, 4); putTile(L, 29, 11, 4); putTile(L, 30, 12, 4); putTile(L, 30, 11, 4); putTile(L, 30, 10, 4);
+  // Pipe and crate stack
+  putTile(L, 35, 12, 9); putTile(L, 36, 12, 9);
+  putTile(L, 37, 12, 10); putTile(L, 37, 11, 10);
+  // Castle gateway near the end (decorative solid arch with an open doorway)
+  for (let c = 56; c <= 59; c++) putTile(L, c, 8, 14);
+  for (let r = 9; r <= 12; r++) putTile(L, 59, r, 14);
+  // Spike strip + lava gap already placed
+  putTile(L, 45, 12, 7); putTile(L, 44, 12, 7);
+  // Clouds and crystals for scenery (non-solid)
+  for (const [c, r] of [[3, 3], [15, 2], [27, 4], [39, 3], [49, 2], [60, 4]]) putTile(L, c, r, 13);
+  for (const [c, r] of [[11, 5], [24, 6], [34, 5], [48, 4]]) putTile(L, c, r, 15);
+
+  // Entities
+  putEntity(L, 2, 12, 6); // Start
+  putEntity(L, 57, 12, 5); // Goal under the castle arch
+  // Coins
+  for (const [c, r] of [[8, 8], [9, 8], [7, 10], [8, 10], [13, 6], [14, 6], [15, 6], [23, 9], [24, 9], [25, 8], [26, 9], [27, 9], [32, 9], [46, 8], [47, 8], [48, 8], [52, 6], [53, 6], [54, 6]])
+    putEntity(L, c, r, 3);
+  putEntity(L, 26, 8, 4); // Heart on a platform
+  // Enemies
+  for (const [c, r] of [[11, 12], [17, 12], [33, 12], [48, 12], [54, 12]]) putEntity(L, c, r, 1);
+  for (const [c, r] of [[38, 12], [50, 12], [55, 12]]) putEntity(L, c, r, 2);
+  // A last coin just before the castle arch
+  putEntity(L, 56, 11, 3);
+}
+
+function buildShmupDemo(L) {
+  const setT = (c, r, t) => putTile(L, c, r, t);
+  // Blue nebula cloud
+  for (const [c, r, t] of [[1, 2, 2], [2, 2, 2], [2, 3, 2], [1, 3, 3], [3, 2, 3], [10, 10, 3], [11, 10, 2], [10, 11, 2]])
+    setT(c, r, t);
+  // Purple nebula cluster
+  for (const [c, r, t] of [[12, 1, 3], [13, 2, 3], [12, 2, 2], [3, 11, 3], [4, 12, 3]])
+    setT(c, r, t);
+  // Hero scenery
+  setT(12, 4, 4); // planet
+  setT(5, 6, 5); setT(6, 7, 5); setT(2, 8, 5);
+  setT(9, 13, 11); // galaxy
+  setT(14, 9, 12); // crystal field
+  setT(7, 3, 13); // bright stars
+  // Starfields and warp trails
+  for (const [c, r, t] of [[0, 4, 1], [4, 0, 1], [8, 1, 1], [9, 6, 1], [14, 7, 1], [6, 12, 1], [0, 14, 1], [13, 14, 1],
+    [0, 9, 8], [6, 4, 8], [10, 5, 8], [1, 12, 8], [15, 3, 8], [8, 15, 8]])
+    setT(c, r, t);
+  setT(11, 6, 9); // comet
+  // Red cloud accents
+  setT(7, 14, 10); setT(8, 14, 10); setT(14, 13, 10);
+
+  // Enemy waves: rows are moments in the mission, columns are horizontal positions.
+  const wave = (r, list) => { for (const [c, id] of list) putEntity(L, c, r, id); };
+  wave(0, [[3, 1], [8, 1], [13, 1]]);
+  wave(2, [[2, 1], [4, 1], [11, 1], [13, 1]]);
+  wave(4, [[7, 2], [3, 2], [12, 2]]);
+  wave(5, [[8, 5]]); // power-up
+  wave(6, [[1, 1], [5, 1], [10, 1], [14, 1]]);
+  wave(8, [[4, 3], [11, 3]]);
+  wave(9, [[0, 2], [6, 1], [9, 1], [15, 2]]);
+  wave(11, [[2, 1], [4, 1], [7, 1], [9, 1], [12, 1], [14, 1]]);
+  wave(12, [[7, 4], [8, 4]]); // asteroid pair
+  wave(13, [[7, 5]]);
+  wave(14, [[5, 3], [10, 3]]);
+  wave(15, [[3, 2], [12, 2], [7, 1]]);
+}

@@ -1,0 +1,1214 @@
+// Platformer engine: emits a complete 65816 assembly program + data for a project.
+
+import {
+  COMMON_DEFS, COMMON_INIT, COMMON_ROUTINES, COMMON_DATA,
+  uploadVramSeq, uploadCgramSeq, buildInitTail,
+} from './common.js';
+import { dataLines } from './encode.js';
+
+export function buildPlatformerSource(project, asset) {
+  const defs = `
+.equ BG1SC_VALUE $21
+.equ START_LIVES ${Math.max(1, Math.min(9, project.settings.lives | 0))}
+
+; ---- Platformer direct page vars ----
+.equ PL_X       $50
+.equ PL_Y       $52
+.equ PL_VX      $54
+.equ PL_VY      $56
+.equ PL_GROUND  $58
+.equ PL_FACING  $5A
+.equ PL_INV     $5C
+.equ PL_PX      $5E
+.equ PL_PY      $60
+.equ CAM_X      $62
+.equ START_X    $64
+.equ START_Y    $66
+.equ ENT_OFF    $68
+.equ ENT_PX     $6A
+.equ ENT_PY     $6C
+.equ TITLE_X    ${asset.centers.title}
+.equ PROMPT_X   ${asset.centers.prompt}
+.equ WIN_X      ${asset.centers.win}
+.equ OVER_X     ${asset.centers.over}
+`;
+
+  const uploads = [
+    uploadVramSeq('bg_tiles', 0x0000, asset.bgTiles.length),
+    uploadVramSeq('bg_tilemap', 0x2000, asset.tilemap.length),
+    uploadVramSeq('spr_tiles', 0x4000, asset.sprTiles.length),
+    uploadVramSeq('font_tiles', 0x5000, asset.fontTiles.length),
+    uploadCgramSeq('pal_bg', 32, 0),
+    uploadCgramSeq('pal_spr', 32, 128),
+  ].join('\n');
+
+  const code = `
+; ===========================================================================
+; PLATFORMER GAME ENGINE
+; ===========================================================================
+game_init:
+  rep #$30
+  lda #$0000
+  sta SCORE_B
+  sta SCORE_B+2
+  sta FRAME_W
+  sta PAD_WARM
+  sta PREV_W
+  sta NEW_W
+  lda #STATE_TITLE
+  sta GAME_STATE
+  jsr load_level
+  jsr build_oam
+  rts
+
+start_game:
+  rep #$30
+  lda #$0000
+  sta SCORE_B
+  sta SCORE_B+2
+  sta FRAME_W
+  sta PL_INV
+  lda #STATE_PLAY
+  sta GAME_STATE
+  jsr load_level
+  rts
+
+; Load entities and reset the player at the Start marker.
+load_level:
+  rep #$30
+  lda #START_LIVES
+  cmp #$000A
+  bcc pl_lives_ok
+  lda #$0009
+pl_lives_ok:
+  sta HEALTH
+  lda #$0800
+  sta START_X
+  lda #$3000
+  sta START_Y
+  lda #$0000
+  ldx #$0000
+pl_zero_loop:
+  sta ENT_BASE,x
+  inx
+  inx
+  cpx #$0200
+  bne pl_zero_loop
+  ldy #$0000
+  ldx #$0000
+pl_spawn_loop:
+  lda spawn_table,y
+  and #$00FF
+  beq pl_spawn_done
+  cmp #$0006
+  beq pl_spawn_start
+  ; store active entity record
+  sta ENT_BASE,x
+  lda spawn_table+2,y
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sta ENT_BASE+2,x
+  lda spawn_table+4,y
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sta ENT_BASE+4,x
+  lda ENT_BASE,x
+  cmp #$0001
+  bne pl_chk_spiker
+  lda #$0020
+  bra pl_store_vx
+pl_chk_spiker:
+  cmp #$0002
+  bne pl_vx_zero
+  lda #$0030
+  bra pl_store_vx
+pl_vx_zero:
+  lda #$0000
+pl_store_vx:
+  sta ENT_BASE+6,x
+  lda #$0000
+  sta ENT_BASE+8,x
+  sta ENT_BASE+10,x
+  sta ENT_BASE+12,x
+  sta ENT_BASE+14,x
+  txa
+  clc
+  adc #$0010
+  tax
+  bra pl_spawn_next
+pl_spawn_start:
+  lda spawn_table+2,y
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sta START_X
+  lda spawn_table+4,y
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sta START_Y
+pl_spawn_next:
+  tya
+  clc
+  adc #$0008
+  tay
+  bra pl_spawn_loop
+pl_spawn_done:
+  lda START_X
+  sta PL_X
+  lda START_Y
+  sta PL_Y
+  lda #$0000
+  sta PL_VX
+  sta PL_VY
+  sta PL_GROUND
+  sta PL_INV
+  sta PL_FACING
+  jsr update_camera
+  rts
+
+; ---------------------------------------------------------------------------
+; Collision helpers
+; ---------------------------------------------------------------------------
+; get_collision: TMP_COL/TMP_ROW cell -> A16 = collision flags (0 outside map).
+get_collision:
+  rep #$20
+  lda TMP_ROW
+  cmp #$0010
+  bcs gc_outside
+  lda TMP_COL
+  cmp #$0040
+  bcs gc_outside
+  lda TMP_ROW
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  clc
+  adc TMP_COL
+  tax
+  sep #$20
+  lda level_collision,x
+  rep #$20
+  and #$00FF
+  rts
+gc_outside:
+  lda #$0000
+  rts
+
+; cell_solid: TMP_COL/TMP_ROW cell -> A16 = 1 if solid.
+cell_solid:
+  rep #$20
+  jsr get_collision
+  and #$0001
+  rts
+
+; solid_at_px: TMP_PX/TMP_PY pixels -> A16 = 1 if solid.
+solid_at_px:
+  rep #$20
+  lda TMP_PX
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  lda TMP_PY
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  rts
+
+; ---------------------------------------------------------------------------
+; Player physics (6-bit fractional coordinates; 1 tile = 1024 units)
+; ---------------------------------------------------------------------------
+update_camera:
+  rep #$30
+  lda PL_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta PL_PX
+  lda PL_Y
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta PL_PY
+  lda PL_PX
+  sec
+  sbc #$0070
+  bcs uc_positive
+  lda #$0000
+uc_positive:
+  cmp #$0301
+  bcc uc_ok
+  lda #$0300
+uc_ok:
+  sta CAM_X
+  sta SCROLL_X
+  lda #$0000
+  sta SCROLL_Y
+  rts
+
+; Horizontal movement with tile collision. Hitbox is 12 px wide.
+move_player_x:
+  rep #$20
+  lda PL_VX
+  bne mpx_has_vx
+  rts
+mpx_has_vx:
+  bmi mpx_left
+  lda PL_X
+  clc
+  adc PL_VX
+  cmp #$FD00
+  bcc mpx_right_ok
+  lda #$FD00
+mpx_right_ok:
+  sta PL_X
+  lda PL_X
+  clc
+  adc #$02FF
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  lda PL_Y
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne mpx_hit_right
+  lda PL_Y
+  clc
+  adc #$037F
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne mpx_hit_right
+  rts
+mpx_hit_right:
+  lda TMP_COL
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sec
+  sbc #$0300
+  sta PL_X
+  lda #$0000
+  sta PL_VX
+  rts
+mpx_left:
+  lda PL_X
+  clc
+  adc PL_VX
+  sta PL_X
+  bmi mpx_left_edge
+  lda PL_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  lda PL_Y
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne mpx_hit_left
+  lda PL_Y
+  clc
+  adc #$037F
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne mpx_hit_left
+  rts
+mpx_left_edge:
+  lda #$0000
+  sta PL_X
+  sta PL_VX
+  rts
+mpx_hit_left:
+  lda TMP_COL
+  inc a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sta PL_X
+  lda #$0000
+  sta PL_VX
+mpx_done:
+  rts
+
+; Vertical movement with tile collision. Hitbox is 14 px tall.
+move_player_y:
+  rep #$20
+  lda PL_VY
+  bne mpy_has_vy
+  rts
+mpy_has_vy:
+  bmi mpy_up
+  lda PL_Y
+  clc
+  adc PL_VY
+  sta PL_Y
+  lda PL_Y
+  clc
+  adc #$037F
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  lda PL_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  jsr cell_solid
+  bne mpy_land
+  lda PL_X
+  clc
+  adc #$02FF
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  jsr cell_solid
+  bne mpy_land
+  rts
+mpy_land:
+  lda TMP_ROW
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sec
+  sbc #$0380
+  sta PL_Y
+  lda #$0000
+  sta PL_VY
+  lda #$0001
+  sta PL_GROUND
+  rts
+mpy_up:
+  lda PL_Y
+  clc
+  adc PL_VY
+  sta PL_Y
+  bmi mpy_ceiling_edge
+  lda PL_Y
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  lda PL_X
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  jsr cell_solid
+  bne mpy_bonk
+  lda PL_X
+  clc
+  adc #$02FF
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  jsr cell_solid
+  bne mpy_bonk
+  rts
+mpy_ceiling_edge:
+  lda #$0000
+  sta PL_Y
+  sta PL_VY
+  rts
+mpy_bonk:
+  lda TMP_ROW
+  inc a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sta PL_Y
+  lda #$0000
+  sta PL_VY
+mpy_done:
+  rts
+
+hurt_player:
+  rep #$20
+  lda GAME_STATE
+  cmp #STATE_PLAY
+  bne hp_done
+  lda PL_INV
+  bne hp_done
+  lda HEALTH
+  dec a
+  sta HEALTH
+  bne hp_respawn
+  lda #STATE_OVER
+  sta GAME_STATE
+  lda #$0000
+  sta PL_VX
+  sta PL_VY
+  rts
+hp_respawn:
+  lda #$005A
+  sta PL_INV
+  lda START_X
+  sta PL_X
+  lda START_Y
+  sta PL_Y
+  lda #$0000
+  sta PL_VX
+  sta PL_VY
+  sta PL_GROUND
+hp_done:
+  rts
+
+; ---------------------------------------------------------------------------
+; Entities
+; ---------------------------------------------------------------------------
+; ent_touch_player: X = entity offset -> A16 = 1 when touching the player.
+ent_touch_player:
+  rep #$20
+  lda ENT_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_W0
+  lda ENT_BASE+4,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_W1
+  lda TMP_W0
+  sec
+  sbc PL_PX
+  cmp #$000E
+  bcc etp_x_ok
+  lda PL_PX
+  sec
+  sbc TMP_W0
+  cmp #$000E
+  bcs etp_no
+etp_x_ok:
+  lda TMP_W1
+  sec
+  sbc PL_PY
+  cmp #$0010
+  bcc etp_y_ok
+  lda PL_PY
+  sec
+  sbc TMP_W1
+  cmp #$0010
+  bcs etp_no
+etp_y_ok:
+  lda #$0001
+  rts
+etp_no:
+  lda #$0000
+  rts
+
+; patrol_entity: X = entity offset. Walks back and forth, turning at walls and ledges.
+patrol_entity:
+  rep #$30
+  stx ENT_OFF
+  lda ENT_BASE+6,x
+  bne pe_has_vx
+  brl pe_done
+pe_has_vx:
+  bmi pe_left
+  ; moving right: cell at right edge = (x + 0x380) >> 10
+  lda ENT_BASE+2,x
+  clc
+  adc #$0380
+  bra pe_col_ready
+pe_left:
+  ; moving left: cell just left of the hitbox = (x + 0x7F) >> 10
+  lda ENT_BASE+2,x
+  clc
+  adc #$007F
+pe_col_ready:
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  ; wall check at top row of the entity hitbox
+  lda ENT_BASE+4,x
+  clc
+  adc #$0080
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  beq pe_top_clear
+  brl pe_reverse
+pe_top_clear:
+  ldx ENT_OFF
+  ; wall check at bottom row of the entity hitbox
+  lda ENT_BASE+4,x
+  clc
+  adc #$03FF
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  beq pe_bottom_clear
+  brl pe_reverse
+pe_bottom_clear:
+  ldx ENT_OFF
+`;
+  const code2 = `
+  ; floor below the leading edge
+  lda ENT_BASE+4,x
+  clc
+  adc #$03FF
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  inc a
+  sta TMP_ROW
+  jsr cell_solid
+  bne pe_move
+  ldx ENT_OFF
+  ; no floor ahead: turn around only if standing on a floor under the center
+  lda ENT_BASE+2,x
+  clc
+  adc #$0200
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  jsr cell_solid
+  bne pe_reverse
+pe_move:
+  ldx ENT_OFF
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  sta ENT_BASE+2,x
+pe_done:
+  ldx ENT_OFF
+  rts
+pe_reverse:
+  ldx ENT_OFF
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+  bra pe_done
+
+; Update one active entity. X = entity offset; returns via RTS.
+update_one_entity:
+  rep #$30
+  lda ENT_BASE,x
+  and #$00FF
+  sta TMP_TILE
+  cmp #$0003
+  beq uoe_collect
+  cmp #$0004
+  beq uoe_collect
+  cmp #$0005
+  beq uoe_goal
+  ; enemy
+  jsr patrol_entity
+  ldx ENT_OFF
+  jsr ent_touch_player
+  bne uoe_enemy_touch
+  rts
+uoe_enemy_touch:
+  lda PL_VY
+  bmi uoe_hurt
+  beq uoe_hurt
+  ; stomp: deactivate, score, bounce
+  lda #$0000
+  sta ENT_BASE,x
+  lda TMP_TILE
+  cmp #$0002
+  bne uoe_stomp_slime
+  lda #$0200
+  bra uoe_stomp_score
+uoe_stomp_slime:
+  lda #$0100
+uoe_stomp_score:
+  jsr add_score
+  lda #$FF60
+  sta PL_VY
+  lda #$0000
+  sta PL_GROUND
+  rts
+uoe_hurt:
+  jsr hurt_player
+  rts
+uoe_collect:
+  jsr ent_touch_player
+  bne uoe_collect_go
+  rts
+uoe_collect_go:
+  lda #$0000
+  sta ENT_BASE,x
+  lda TMP_TILE
+  cmp #$0004
+  beq uoe_heart
+  lda #$0010
+  jsr add_score
+  rts
+uoe_heart:
+  lda #$0100
+  jsr add_score
+  lda HEALTH
+  cmp #$0009
+  bcs uoe_heart_done
+  inc a
+  sta HEALTH
+uoe_heart_done:
+  rts
+uoe_goal:
+  jsr ent_touch_player
+  bne uoe_goal_touch
+  rts
+uoe_goal_touch:
+  lda #$1000
+  jsr add_score
+  lda #STATE_WIN
+  sta GAME_STATE
+  lda #$0000
+  sta PL_VX
+  sta PL_VY
+  rts
+
+update_entities:
+  rep #$30
+  ldx #$0000
+ue_loop:
+  stx ENT_OFF
+  lda ENT_BASE,x
+  and #$00FF
+  beq ue_next
+  jsr update_one_entity
+  ldx ENT_OFF
+ue_next:
+  txa
+  clc
+  adc #$0010
+  tax
+  cpx #$0200
+  bne ue_loop
+  rts
+
+; ---------------------------------------------------------------------------
+; Frame update
+; ---------------------------------------------------------------------------
+game_update:
+  rep #$30
+  inc FRAME_W
+  lda PL_INV
+  beq gu_no_inv
+  dec PL_INV
+gu_no_inv:
+  lda GAME_STATE
+  cmp #STATE_PLAY
+  bne gu_other
+  brl update_playing
+gu_other:
+  cmp #STATE_TITLE
+  beq gu_title
+  ; win / game over: wait for Start, A or B
+  lda NEW_W
+  and #$9080
+  beq gu_done
+  jsr start_game
+  rts
+gu_title:
+  lda NEW_W
+  and #$9080
+  beq gu_done
+  jsr start_game
+gu_done:
+  rts
+
+update_playing:
+  rep #$30
+  ; horizontal intent
+  lda #$0000
+  sta PL_VX
+  lda JOY_W
+  and #PAD_LEFT
+  beq up_chk_right
+  lda #$FFA0
+  sta PL_VX
+  lda #$0001
+  sta PL_FACING
+  bra up_horiz_ready
+up_chk_right:
+  lda JOY_W
+  and #PAD_RIGHT
+  beq up_horiz_ready
+  lda #$0060
+  sta PL_VX
+  lda #$0000
+  sta PL_FACING
+up_horiz_ready:
+  ; jump
+  lda PL_GROUND
+  beq up_no_jump
+  lda NEW_W
+  and #PAD_JUMP
+  beq up_no_jump
+  lda #$FEA0
+  sta PL_VY
+  lda #$0000
+  sta PL_GROUND
+up_no_jump:
+  ; short hop when jump is released early
+  lda JOY_W
+  and #PAD_JUMP
+  bne up_jump_held
+  lda PL_VY
+  bpl up_jump_held
+  cmp #$FFA0
+  bcs up_jump_held
+  lda #$FFA0
+  sta PL_VY
+up_jump_held:
+  ; gravity + terminal velocity
+  lda PL_VY
+  clc
+  adc #$000C
+  sta PL_VY
+  bmi up_grav_done
+  cmp #$0140
+  bcc up_grav_done
+  lda #$0140
+  sta PL_VY
+up_grav_done:
+  jsr move_player_x
+  lda #$0000
+  sta PL_GROUND
+  jsr move_player_y
+  ; falling off the map
+  lda PL_Y
+  cmp #$3E80
+  bcc up_check_hazard
+  jsr hurt_player
+  bra up_after_hazard
+up_check_hazard:
+  lda PL_X
+  clc
+  adc #$0180
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  lda PL_Y
+  clc
+  adc #$01C0
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr get_collision
+  and #$0002
+  beq up_after_hazard
+  jsr hurt_player
+up_after_hazard:
+  jsr update_camera
+  lda GAME_STATE
+  cmp #STATE_PLAY
+  bne up_done
+  jsr update_entities
+up_done:
+  rts
+
+; ---------------------------------------------------------------------------
+; OAM construction
+; ---------------------------------------------------------------------------
+draw_world:
+  rep #$30
+  lda GAME_STATE
+  cmp #STATE_OVER
+  beq dw_entities
+  lda PL_INV
+  beq dw_draw_player
+  lda FRAME_W
+  and #$0002
+  bne dw_entities
+dw_draw_player:
+  lda PL_PX
+  sec
+  sbc CAM_X
+  bmi dw_entities
+  sta SPR_X
+  lda PL_PY
+  sta SPR_Y
+  lda #$0000
+  sta SPR_TILE
+  sta SPR_ATTR
+  lda PL_FACING
+  beq dw_attr_ready
+  lda #$0040
+  sta SPR_ATTR
+dw_attr_ready:
+  jsr add_spr16
+  rep #$20
+dw_entities:
+  ldx #$0000
+dw_ent_loop:
+  lda ENT_BASE,x
+  and #$00FF
+  beq dw_ent_next
+  lda ENT_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sec
+  sbc CAM_X
+  bmi dw_ent_next
+  cmp #$0100
+  bcs dw_ent_next
+  sta SPR_X
+  lda ENT_BASE+4,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta SPR_Y
+  sep #$20
+  lda ENT_BASE,x
+  tay
+  lda ent_spr_tbl,y
+  tay
+  lda spr_tile_tbl,y
+  sta SPR_TILE
+  rep #$20
+  lda #$0000
+  sta SPR_ATTR
+  jsr add_spr16
+  rep #$20
+dw_ent_next:
+  txa
+  clc
+  adc #$0010
+  tax
+  cpx #$0200
+  bne dw_ent_loop
+  rts
+
+build_oam:
+  rep #$30
+  jsr reset_oam
+  jsr update_camera
+  lda GAME_STATE
+  cmp #STATE_TITLE
+  bne bo_not_title
+  brl bo_title
+bo_not_title:
+  cmp #STATE_WIN
+  bne bo_not_win
+  brl bo_win
+bo_not_win:
+  cmp #STATE_OVER
+  bne bo_not_over
+  brl bo_over
+bo_not_over:
+  jsr draw_hud
+  jsr draw_world
+  rep #$20
+  rts
+bo_title:
+  jsr draw_world
+  lda #msg_title
+  sta TXT_PTR
+  lda #TITLE_X
+  sta TXT_X
+  lda #$0018
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  lda #msg_press
+  sta TXT_PTR
+  lda #PROMPT_X
+  sta TXT_X
+  lda #$00B8
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  rts
+bo_win:
+  jsr draw_hud
+  jsr draw_world
+  rep #$20
+  lda #msg_win
+  sta TXT_PTR
+  lda #WIN_X
+  sta TXT_X
+  lda #$0044
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  lda #msg_press
+  sta TXT_PTR
+  lda #PROMPT_X
+  sta TXT_X
+  lda #$0084
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  rts
+bo_over:
+  jsr draw_hud
+  jsr draw_world
+  rep #$20
+  lda #msg_over
+  sta TXT_PTR
+  lda #OVER_X
+  sta TXT_X
+  lda #$0044
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  lda #msg_press
+  sta TXT_PTR
+  lda #PROMPT_X
+  sta TXT_X
+  lda #$0084
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  rts
+`;
+
+  const fullCode = code + code2;
+
+  const src = [
+    COMMON_DEFS,
+    defs,
+    COMMON_INIT,
+    uploads,
+    buildInitTail(),
+    COMMON_ROUTINES,
+    fullCode,
+    COMMON_DATA,
+    // ---------------- data ----------------
+    'pal_bg:', ...dataLines(asset.palBg),
+    'pal_spr:', ...dataLines(asset.palSpr),
+    'bg_tiles:', ...dataLines(asset.bgTiles),
+    'bg_tilemap:', ...dataLines(asset.tilemap),
+    'spr_tiles:', ...dataLines(asset.sprTiles),
+    'font_tiles:', ...dataLines(asset.fontTiles),
+    'level_collision:', ...dataLines(asset.collision),
+    'spawn_table:', ...dataLines(asset.spawns),
+    'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
+    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03',
+    `msg_title: .byte ${asset.messages.title.join(',')}`,
+    `msg_press: .byte ${asset.messages.press.join(',')}`,
+    `msg_win: .byte ${asset.messages.win.join(',')}`,
+    `msg_over: .byte ${asset.messages.over.join(',')}`,
+  ].join('\n');
+
+  return src;
+}

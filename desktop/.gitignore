@@ -1,0 +1,6 @@
+node_modules/
+app/
+icon-source.png
+src-tauri/target/
+src-tauri/icons/
+src-tauri/gen/

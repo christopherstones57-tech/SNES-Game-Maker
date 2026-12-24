@@ -1,0 +1,245 @@
+// Binary encoders that turn the studio's editable art and levels into SNES data.
+
+import { FONT_ORDER, HEART_GLYPH, FONT_TILE_COUNT, glyphFor } from '../font.js';
+
+export const BG_TILES_WORDS = 0x0400;   // 64 tiles (4bpp) at VRAM $0000
+export const SPR_TILES_WORDS = 0x0400;  // 64 tiles (4bpp) at VRAM $4000
+export const FONT_TILES_WORDS = 0x0400; // 64 tiles (4bpp) at VRAM $5000
+export const TILEMAP_WORD = 0x2000;
+
+// 16x16 meta tiles are packed 8 across in 16x16-tile blocks (8x8 hardware tiles).
+export function metaTileTopLeft(t) {
+  return ((t >> 3) & 1) * 32 + (t & 7) * 2;
+}
+// 16x16 sprites use the same packing inside the object character table.
+export function spriteTileTopLeft(i) {
+  return ((i >> 3) & 1) * 32 + (i & 7) * 2;
+}
+export function buildSpriteTileTable() {
+  const a = new Array(16).fill(0);
+  for (let i = 0; i < 16; i++) a[i] = spriteTileTopLeft(i);
+  return a;
+}
+
+export function encodeTile8(pixels, ox = 0, oy = 0, stride = 16) {
+  const out = new Uint8Array(32);
+  for (let y = 0; y < 8; y++) {
+    let p0 = 0, p1 = 0, p2 = 0, p3 = 0;
+    for (let x = 0; x < 8; x++) {
+      const c = (pixels[(oy + y) * stride + ox + x] | 0) & 15;
+      const bit = 0x80 >> x;
+      if (c & 1) p0 |= bit;
+      if (c & 2) p1 |= bit;
+      if (c & 4) p2 |= bit;
+      if (c & 8) p3 |= bit;
+    }
+    out[y * 2] = p0; out[y * 2 + 1] = p1;
+    out[16 + y * 2] = p2; out[16 + y * 2 + 1] = p3;
+  }
+  return out;
+}
+
+export function buildBgTiles(tiles) {
+  const out = new Uint8Array(64 * 32);
+  for (let t = 0; t < 16 && t < tiles.length; t++) {
+    const px = tiles[t].pixels;
+    const base = metaTileTopLeft(t);
+    const put = (tileIndex, ox, oy) => out.set(encodeTile8(px, ox, oy, 16), tileIndex * 32);
+    put(base, 0, 0);
+    put(base + 1, 8, 0);
+    put(base + 16, 0, 8);
+    put(base + 17, 8, 8);
+  }
+  return out;
+}
+
+export function buildSpriteTiles(sprites) {
+  const out = new Uint8Array(64 * 32);
+  for (let i = 0; i < 16; i++) {
+    const px = sprites[i] ? sprites[i].pixels : new Uint8Array(256);
+    const base = spriteTileTopLeft(i);
+    const put = (tileIndex, ox, oy) => out.set(encodeTile8(px, ox, oy, 16), tileIndex * 32);
+    put(base, 0, 0);
+    put(base + 1, 8, 0);
+    put(base + 16, 0, 8);
+    put(base + 17, 8, 8);
+  }
+  return out;
+}
+
+export function buildFontTiles() {
+  const out = new Uint8Array(FONT_TILE_COUNT * 32);
+  const putGlyph = (idx, rows) => {
+    // 5x7 glyph sits at x=1..5, y=0..6. A one-pixel drop shadow (palette colour 4)
+    // keeps text readable over bright skies and busy backgrounds.
+    const grid = new Uint8Array(64);
+    for (let y = 0; y < 7; y++) {
+      const row = rows[y] || '.....';
+      for (let x = 0; x < 5; x++) if (row[x] === '#') grid[y * 8 + (x + 1)] = 1;
+    }
+    const shaded = grid.slice();
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      if (grid[y * 8 + x] !== 1) continue;
+      const nx = x + 1, ny = y + 1;
+      if (nx < 8 && ny < 8 && grid[ny * 8 + nx] === 0) shaded[ny * 8 + nx] = 4;
+    }
+    const px = new Uint8Array(256);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) px[y * 16 + x] = shaded[y * 8 + x];
+    out.set(encodeTile8(px, 0, 0, 16), idx * 32);
+  };
+  for (let i = 0; i < FONT_ORDER.length; i++) {
+    putGlyph(i, glyphFor(FONT_ORDER[i]));
+  }
+  putGlyph(HEART_GLYPH, glyphFor('\u2665'));
+  // Tiles 50 and 51: 8x8 projectile sprites used by the shoot 'em up engine.
+  const putPattern = (idx, rows) => {
+    const px = new Uint8Array(256);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const ch = rows[y][x];
+      px[y * 16 + x] = ch === '.' ? 0 : parseInt(ch, 16);
+    }
+    out.set(encodeTile8(px, 0, 0, 16), idx * 32);
+  };
+  putPattern(50, [
+    '........',
+    '..0AA0..',
+    '..A11A..',
+    '..A11A..',
+    '..A11A..',
+    '..A11A..',
+    '..0AA0..',
+    '........',
+  ]);
+  putPattern(51, [
+    '........',
+    '..9999..',
+    '.988889.',
+    '.981189.',
+    '.981189.',
+    '.988889.',
+    '..9999..',
+    '........',
+  ]);
+  return out;
+}
+
+function screenWord(out, wordIndex, value) {
+  out[wordIndex * 2] = value & 0xFF;
+  out[wordIndex * 2 + 1] = (value >> 8) & 0xFF;
+}
+
+// Platformer: 64x32 meta-tile map stored as two 32x32 screens side by side.
+export function buildTilemapPlatformer(level) {
+  const out = new Uint8Array(64 * 32 * 2);
+  for (let c = 0; c < 64; c++) {
+    for (let r = 0; r < 16; r++) {
+      const t = level.tiles[r * 64 + c] | 0;
+      const screen = c >= 32 ? 1 : 0;
+      const wi = screen * 1024 + r * 32 + (c & 31);
+      screenWord(out, wi, metaTileTopLeft(t) & 0x3FF);
+    }
+  }
+  return out;
+}
+
+// Shmup: 32x32 meta-tile map; the painted 16x16 pattern repeats seamlessly.
+export function buildTilemapShmup(level) {
+  const out = new Uint8Array(32 * 32 * 2);
+  for (let r = 0; r < 32; r++) {
+    for (let c = 0; c < 32; c++) {
+      const t = level.tiles[(r & 15) * 16 + (c & 15)] | 0;
+      screenWord(out, r * 32 + c, metaTileTopLeft(t) & 0x3FF);
+    }
+  }
+  return out;
+}
+
+export function buildCollision(project) {
+  const out = new Uint8Array(64 * 16);
+  for (let r = 0; r < 16; r++) {
+    for (let c = 0; c < 64; c++) {
+      const t = project.level.tiles[r * 64 + c] | 0;
+      const def = project.tiles[t] || {};
+      out[r * 64 + c] = (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
+    }
+  }
+  return out;
+}
+
+// Spawn table records are 8 bytes: type(2), x(2), y(2), extra(2); type 0 ends it.
+export function buildPlatformerSpawns(project) {
+  const recs = [];
+  const L = project.level;
+  for (let r = 0; r < 16; r++) {
+    for (let c = 0; c < 64; c++) {
+      const type = L.entities[r * 64 + c] | 0;
+      if (!type) continue;
+      recs.push({ type, x: c * 16, y: r * 16, extra: 0 });
+    }
+  }
+  const maxActive = 30; // Start + 30 active + terminator fits comfortably.
+  const out = [];
+  let count = 0;
+  for (const rec of recs) {
+    // Keep enough room for a trailing terminator; allow 31 active entities total.
+    if (count >= 31) break;
+    out.push(rec.type & 0xFF, 0, rec.x & 0xFF, (rec.x >> 8) & 0xFF, rec.y & 0xFF, (rec.y >> 8) & 0xFF, rec.extra & 0xFF, (rec.extra >> 8) & 0xFF);
+    count++;
+  }
+  out.push(0, 0, 0, 0, 0, 0, 0, 0);
+  return { bytes: Uint8Array.from(out), count, truncated: recs.length > 31, order: recs.slice(0, 31) };
+}
+
+// Shmup wave records: type(2), x(2), trigger distance(2), extra(2); type 0 ends it.
+export function buildShmupWaves(project) {
+  const recs = [];
+  for (let r = 0; r < 16; r++) {
+    for (let c = 0; c < 16; c++) {
+      const type = project.level.entities[r * 16 + c] | 0;
+      if (!type) continue;
+      const x = Math.max(0, Math.min(240, c * 16));
+      recs.push({ type, x, dist: r * 96, row: r, col: c });
+    }
+  }
+  const MAX = 48;
+  const out = [];
+  for (let i = 0; i < Math.min(recs.length, MAX); i++) {
+    const rec = recs[i];
+    out.push(rec.type & 0xFF, 0, rec.x & 0xFF, (rec.x >> 8) & 0xFF, rec.dist & 0xFF, (rec.dist >> 8) & 0xFF, 0, 0);
+  }
+  out.push(0, 0, 0, 0, 0, 0, 0, 0); // at least one terminator record
+  return { bytes: Uint8Array.from(out), count: Math.min(recs.length, MAX), truncated: recs.length > MAX, order: recs.slice(0, MAX) };
+}
+
+export function encodePalette(hexColors) {
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 16; i++) {
+    const hex = normalizeHex(hexColors[i] || '#000000');
+    const r = parseInt(hex.slice(1, 3), 16) >> 3;
+    const g = parseInt(hex.slice(3, 5), 16) >> 3;
+    const b = parseInt(hex.slice(5, 7), 16) >> 3;
+    const w = (b << 10) | (g << 5) | r;
+    out[i * 2] = w & 0xFF;
+    out[i * 2 + 1] = (w >> 8) & 0xFF;
+  }
+  return out;
+}
+
+export function normalizeHex(s) {
+  let h = String(s || '#000000').trim();
+  if (h[0] !== '#') h = '#' + h;
+  if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+  if (!/^#[0-9a-fA-F]{6}$/.test(h)) return '#000000';
+  return h.toLowerCase();
+}
+
+// Return ROM bytes formatted as .byte lines for the assembler.
+export function dataLines(bytes, bytesPerLine = 16) {
+  const lines = [];
+  for (let i = 0; i < bytes.length; i += bytesPerLine) {
+    const chunk = [];
+    for (let j = i; j < Math.min(bytes.length, i + bytesPerLine); j++) chunk.push('$' + bytes[j].toString(16).padStart(2, '0'));
+    lines.push('  .byte ' + chunk.join(','));
+  }
+  return lines;
+}
