@@ -5,7 +5,7 @@ import {
 } from './art.js';
 import { cleanTitle } from './font.js';
 import { buildRom, analyzeProject } from './snes/rom.js';
-import { normalizeHex } from './snes/encode.js';
+import { normalizeHex, platformerMarkerKey, normalizePlatformerMarkerProps, PLATFORMER_MARKER_DEFAULTS } from './snes/encode.js';
 import {
   pixelsToCanvas, drawMiniCanvas, drawPixelEditorCanvas, drawPreview,
 } from './render.js';
@@ -46,6 +46,9 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function selectOptions(list, current) {
+  return list.map(([value, label]) => `<option value="${value}" ${current === value ? 'selected' : ''}>${label}</option>`).join('');
 }
 function toast(msg) {
   if (!els.toast) return;
@@ -91,30 +94,61 @@ function normalizePixels(px, fallbackPx) {
   else return fallbackPx.slice();
   return out;
 }
-function normalizeStage(rawStage, G, fallbackStage) {
+function cloneEntityProps(props) {
+  const out = {};
+  if (props && typeof props === 'object') {
+    for (const [k, v] of Object.entries(props)) if (v && typeof v === 'object') out[k] = { ...v };
+  }
+  return out;
+}
+function normalizeStageProps(rawProps, entities, type) {
+  const out = {};
+  if (type !== 'platformer' || !rawProps || typeof rawProps !== 'object') return out;
+  for (const [k, v] of Object.entries(rawProps)) {
+    const idx = Number(k);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= entities.length) continue;
+    const key = platformerMarkerKey(entities[idx] | 0);
+    if (!key) continue;
+    const props = normalizePlatformerMarkerProps(key, v);
+    if (props) out[idx] = props;
+  }
+  return out;
+}
+function getMarkerProps(L, idx, key) {
+  const raw = L.entityProps ? L.entityProps[idx] : null;
+  return normalizePlatformerMarkerProps(key, raw) || { ...PLATFORMER_MARKER_DEFAULTS[key] };
+}
+function normalizeStage(rawStage, G, fallbackStage, type) {
   const src = rawStage && typeof rawStage === 'object' ? rawStage : null;
+  let level;
+  let propSource = null;
   if (src && src.cols === G.cols && src.rows === G.rows
     && Array.isArray(src.tiles) && src.tiles.length === G.cols * G.rows
     && Array.isArray(src.entities) && src.entities.length === G.cols * G.rows) {
-    return {
+    level = {
       cols: G.cols, rows: G.rows,
       tiles: src.tiles.map(v => clamp(v | 0, 0, 15)),
       entities: src.entities.map(v => clamp(v | 0, 0, 9)),
     };
-  }
-  const level = {
-    cols: G.cols, rows: G.rows,
-    tiles: fallbackStage ? fallbackStage.tiles.slice() : new Array(G.cols * G.rows).fill(0),
-    entities: fallbackStage ? fallbackStage.entities.slice() : new Array(G.cols * G.rows).fill(0),
-  };
-  if (src && Array.isArray(src.tiles) && src.cols && src.rows) {
-    // Salvage overlapping cells from an older/different sized level.
-    const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
-    for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
-      level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, 15);
-      if (Array.isArray(src.entities)) level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
+    propSource = src.entityProps || null;
+  } else {
+    level = {
+      cols: G.cols, rows: G.rows,
+      tiles: fallbackStage ? fallbackStage.tiles.slice() : new Array(G.cols * G.rows).fill(0),
+      entities: fallbackStage ? fallbackStage.entities.slice() : new Array(G.cols * G.rows).fill(0),
+    };
+    propSource = fallbackStage && fallbackStage.entityProps ? fallbackStage.entityProps : null;
+    if (src && Array.isArray(src.tiles) && src.cols && src.rows) {
+      // Salvage overlapping cells from an older/different sized level.
+      const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
+      for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
+        level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, 15);
+        if (Array.isArray(src.entities)) level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
+      }
+      if (src.entityProps) propSource = src.entityProps;
     }
   }
+  level.entityProps = normalizeStageProps(propSource, level.entities, type);
   return level;
 }
 function normalizeProject(raw) {
@@ -164,8 +198,8 @@ function normalizeProject(raw) {
   const levels = rawStages
     .filter(s => s && typeof s === 'object')
     .slice(0, MAX_STAGES)
-    .map(s => normalizeStage(s, G, fallbackStage));
-  out.levels = levels.length ? levels : [normalizeStage(null, G, fallbackStage)];
+    .map(s => normalizeStage(s, G, fallbackStage, type));
+  out.levels = levels.length ? levels : [normalizeStage(null, G, fallbackStage, type)];
   delete out.level;
   if (!out.id) out.id = base.id;
   out.createdAt = Number(out.createdAt) || base.createdAt;
@@ -343,6 +377,7 @@ function initEditorState(p) {
     pixelTool: 'pencil',
     brush: { kind: 'tile', id: 1 },
     tool: 'paint',
+    selectedMarker: null,
     zoom,
     undoStack: [],
     redoStack: [],
@@ -436,6 +471,7 @@ function renderDesignPanel() {
       <button class="btn btn-sm btn-icon" id="btnRedo" title="Redo" aria-label="Redo">${ICONS.redo}</button>
       <div class="tool-mode-group" role="group" aria-label="Drawing tool">
         <button class="tool-mode ${ed.tool === 'paint' ? 'active' : ''}" data-tool="paint">Paint</button>
+        ${isPlatformer ? `<button class="tool-mode ${ed.tool === 'inspect' ? 'active' : ''}" data-tool="inspect">Inspect</button>` : ''}
         <button class="tool-mode ${ed.tool === 'erase' ? 'active' : ''}" data-tool="erase">Erase</button>
       </div>
       <div class="spacer"></div>
@@ -451,7 +487,7 @@ function renderDesignPanel() {
         <div class="level-canvas-wrap"><canvas id="levelCanvas" aria-label="Level designer"></canvas></div>
         <div class="level-overlay-hint">
           ${isPlatformer
-            ? '<span><kbd>Tap</kbd> paint one cell</span><span><kbd>Drag</kbd> paint a run (mouse / pen)</span><span><kbd>Swipe</kbd> scroll the stage</span><span><kbd>Erase</kbd> removes marker + terrain</span>'
+            ? '<span><kbd>Tap</kbd> paint one cell</span><span><kbd>Drag</kbd> paint a run (mouse / pen)</span><span><kbd>Swipe</kbd> scroll the stage</span><span><kbd>Inspect</kbd> edit marker behaviour</span><span><kbd>Erase</kbd> removes marker + terrain</span>'
             : '<span><kbd>Tap / drag</kbd> paint cells</span><span><kbd>Rows = time</kbd> enemies spawn as the mission scrolls</span><span><kbd>Erase</kbd> clears a cell</span>'}
         </div>
       </div>
@@ -486,6 +522,7 @@ function selectStage(i) {
   const next = clamp(i | 0, 0, p.levels.length - 1);
   if (next === stageIndex(p)) return;
   ed.stage = next;
+  ed.selectedMarker = null;
   ed.undoStack = []; ed.redoStack = [];
   renderActivePanel();
 }
@@ -494,6 +531,7 @@ function addStage() {
   if (p.levels.length >= MAX_STAGES) { toast(`Maximum ${MAX_STAGES} stages per game`); return; }
   p.levels.push(createStarterStage(p.type));
   ed.stage = p.levels.length - 1;
+  ed.selectedMarker = null;
   ed.undoStack = []; ed.redoStack = [];
   markDirty();
   renderActivePanel();
@@ -503,9 +541,13 @@ function duplicateStage() {
   const p = current();
   if (p.levels.length >= MAX_STAGES) { toast(`Maximum ${MAX_STAGES} stages per game`); return; }
   const src = activeLevel(p);
-  const copy = { cols: src.cols, rows: src.rows, tiles: src.tiles.slice(), entities: src.entities.slice() };
+  const copy = {
+    cols: src.cols, rows: src.rows, tiles: src.tiles.slice(), entities: src.entities.slice(),
+    entityProps: cloneEntityProps(src.entityProps),
+  };
   p.levels.splice(ed.stage + 1, 0, copy);
   ed.stage += 1;
+  ed.selectedMarker = null;
   ed.undoStack = []; ed.redoStack = [];
   markDirty();
   renderActivePanel();
@@ -529,6 +571,7 @@ function deleteStage() {
   if (!confirm(`Delete Stage ${stageIndex(p) + 1}? This cannot be undone.`)) return;
   p.levels.splice(stageIndex(p), 1);
   ed.stage = Math.min(stageIndex(p), p.levels.length - 1);
+  ed.selectedMarker = null;
   ed.undoStack = []; ed.redoStack = [];
   markDirty();
   renderActivePanel();
@@ -564,7 +607,7 @@ function fitZoom() {
   if (p.type === 'shmup') { stage.scrollLeft = 0; stage.scrollTop = 0; }
 }
 
-function snapshotLevel(L) { return { tiles: L.tiles.slice(), entities: L.entities.slice() }; }
+function snapshotLevel(L) { return { tiles: L.tiles.slice(), entities: L.entities.slice(), entityProps: cloneEntityProps(L.entityProps) }; }
 function pushLevelUndo() {
   const p = current();
   ed.undoStack.push(snapshotLevel(activeLevel(p)));
@@ -580,7 +623,10 @@ function undoLevel() {
   const s = ed.undoStack.pop();
   L.tiles = s.tiles.slice();
   L.entities = s.entities.slice();
+  L.entityProps = cloneEntityProps(s.entityProps);
+  if (ed.selectedMarker != null && !(L.entities[ed.selectedMarker] | 0)) ed.selectedMarker = null;
   markDirty(); drawLevelCanvas(); updateUndoButtons();
+  if (p.type === 'platformer') renderBrushPanel();
 }
 function redoLevel() {
   const p = current();
@@ -590,7 +636,10 @@ function redoLevel() {
   const s = ed.redoStack.pop();
   L.tiles = s.tiles.slice();
   L.entities = s.entities.slice();
+  L.entityProps = cloneEntityProps(s.entityProps);
+  if (ed.selectedMarker != null && !(L.entities[ed.selectedMarker] | 0)) ed.selectedMarker = null;
   markDirty(); drawLevelCanvas(); updateUndoButtons();
+  if (p.type === 'platformer') renderBrushPanel();
 }
 
 function levelCellFromEvent(e, canvas) {
@@ -607,24 +656,34 @@ function paintLevelCell(col, row) {
   if (ed.tool !== 'erase' && ed.brush.kind !== 'tile' && p.type === 'shmup' && (ed.brush.id | 0) === 6) {
     row = L.rows - 1; // the Boss marker always sits on the last wave row
   }
+  if (!L.entityProps) L.entityProps = {};
   const i = row * L.cols + col;
   if (ed.tool === 'erase') {
     L.entities[i] = 0;
     L.tiles[i] = 0;
+    delete L.entityProps[i];
+    if (ed.selectedMarker === i) ed.selectedMarker = null;
   } else if (ed.brush.kind === 'tile') {
     L.tiles[i] = clamp(ed.brush.id | 0, 0, 15);
   } else {
     const id = ed.brush.id;
     if (p.type === 'platformer' && (id === 5 || id === 6)) {
-      for (let j = 0; j < L.entities.length; j++) if (L.entities[j] === id) L.entities[j] = 0;
+      for (let j = 0; j < L.entities.length; j++) if (L.entities[j] === id) { L.entities[j] = 0; delete L.entityProps[j]; }
     }
     if (p.type === 'shmup' && id === 6) {
       for (let j = 0; j < L.entities.length; j++) if (L.entities[j] === 6) L.entities[j] = 0;
+    }
+    delete L.entityProps[i];
+    if (p.type === 'platformer') {
+      const key = platformerMarkerKey(id | 0);
+      if (key) L.entityProps[i] = normalizePlatformerMarkerProps(key, null);
+      ed.selectedMarker = i;
     }
     L.entities[i] = id;
   }
   markDirty();
   drawLevelCanvas();
+  if (p.type === 'platformer' && (ed.tool === 'erase' || ed.brush.kind !== 'tile')) renderBrushPanel();
 }
 function bindLevelCanvas(canvas) {
   if (!canvas) return;
@@ -636,6 +695,13 @@ function bindLevelCanvas(canvas) {
     const cell = levelCellFromEvent(e, canvas);
     if (!cell) return;
     const p = current();
+    if (p.type === 'platformer' && ed.tool === 'inspect') {
+      const L = activeLevel(p);
+      ed.selectedMarker = (L.entities[cell.idx] | 0) ? cell.idx : null;
+      renderBrushPanel();
+      drawLevelCanvas();
+      return;
+    }
     const W = activeLevel(p).cols * ed.zoom;
     const scrollable = stage && (W > stage.clientWidth - 16);
     const canDrag = e.pointerType !== 'touch' || !scrollable;
@@ -713,6 +779,16 @@ function drawLevelCanvas() {
   for (let c = 8; c < L.cols; c += 8) { const x = c * z + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
   for (let r = 8; r < L.rows; r += 8) { const y = r * z + 0.5; ctx.moveTo(0, y); ctx.lineTo(W, y); }
   ctx.stroke();
+  if (p.type === 'platformer' && ed.selectedMarker != null) {
+    const idx = ed.selectedMarker;
+    if (idx >= 0 && idx < L.entities.length) {
+      const sc = idx % L.cols, sr = Math.floor(idx / L.cols);
+      ctx.strokeStyle = 'rgba(255,207,92,0.95)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sc * z + 1, sr * z + 1, z - 2, z - 2);
+      ctx.lineWidth = 1;
+    }
+  }
   const stage = document.getElementById('levelStage');
   if (stage) {
     const scrollable = W > stage.clientWidth - 16;
@@ -727,6 +803,9 @@ const ENTITY_HINTS = {
   heart: 'Restores one heart (up to 9).',
   goal: 'Touch to clear the stage (+1000).',
   start: 'Where the hero spawns after every lost heart.',
+  platform: 'Shuttles between two points. Select it to edit path, distance and speed in the inspector.',
+  spring: 'Bounces the hero upward when landed on. Select it to edit bounce power in the inspector.',
+  turret: 'Stationary cannon that fires slow projectiles. Select it to edit facing and fire rate in the inspector.',
   scout: 'Flies straight down. One hit, 100 points.',
   weaver: 'Zig-zags across the lane. One hit, 150 points.',
   tank: 'Armoured gunship. Five hits, fires aimed shots, 300 points.',
@@ -734,6 +813,53 @@ const ENTITY_HINTS = {
   powerup: 'Collect for +1 heart and 500 points.',
   boss: 'Place on the last wave row — spawns a huge multi-part boss with a health bar and three attack patterns (+5000). Mission Complete waits until it is destroyed.',
 };
+
+function markerInspectorHtml(p, L) {
+  if (p.type !== 'platformer') return '';
+  const idx = ed.selectedMarker;
+  const id = idx != null && idx >= 0 && idx < L.entities.length ? (L.entities[idx] | 0) : 0;
+  const def = id ? ENTITIES.platformer.find(e => e.id === id) : null;
+  let body = '<p class="hint small">Tap a placed marker with Inspect (or paint one) to edit its behaviour.</p>';
+  let editable = false;
+  if (def) {
+    const key = platformerMarkerKey(id);
+    const cell = `${(idx % L.cols) + 1}, ${Math.floor(idx / L.cols) + 1}`;
+    const icon = `<canvas width="16" height="16" class="checker-bg" data-inspector-spr="${def.sprite}"></canvas>`;
+    const head = `<div class="inspector-marker">${icon}<div><strong>${escapeHtml(def.name)}</strong><span>Cell ${cell}</span></div></div>`;
+    if (key === 'platform') {
+      editable = true;
+      const cfg = getMarkerProps(L, idx, key);
+      body = `${head}
+        <div class="inspector-grid">
+          <div class="field"><label for="propAxis">Path</label><select class="input" id="propAxis" data-marker-prop="axis">${selectOptions([[0, 'Horizontal →'], [1, 'Vertical ↓']], cfg.axis)}</select></div>
+          <div class="field"><label for="propDist">Distance</label><select class="input" id="propDist" data-marker-prop="dist">${selectOptions([[1, '1 tile'], [2, '2 tiles'], [3, '3 tiles'], [4, '4 tiles'], [5, '5 tiles'], [6, '6 tiles']], cfg.dist)}</select></div>
+          <div class="field"><label for="propSpeed">Speed</label><select class="input" id="propSpeed" data-marker-prop="speed">${selectOptions([[0, 'Slow'], [1, 'Normal'], [2, 'Fast']], cfg.speed)}</select></div>
+        </div>
+        <p class="hint small">Shuttles between the marker and ${cfg.dist} tile${cfg.dist === 1 ? '' : 's'} ${cfg.axis === 0 ? 'to the right' : 'down'} (clamped to the stage edge).</p>`;
+    } else if (key === 'spring') {
+      editable = true;
+      const cfg = getMarkerProps(L, idx, key);
+      body = `${head}
+        <div class="field"><label for="propPower">Bounce</label><select class="input" id="propPower" data-marker-prop="power">${selectOptions([[0, 'Low'], [1, 'Medium'], [2, 'High']], cfg.power)}</select></div>
+        <p class="hint small">Launches the hero upward when landed on. Higher bounce clears taller walls.</p>`;
+    } else if (key === 'turret') {
+      editable = true;
+      const cfg = getMarkerProps(L, idx, key);
+      body = `${head}
+        <div class="inspector-grid">
+          <div class="field"><label for="propFace">Facing</label><select class="input" id="propFace" data-marker-prop="face">${selectOptions([[0, 'Left'], [1, 'Right'], [2, 'Both']], cfg.face)}</select></div>
+          <div class="field"><label for="propRate">Fire rate</label><select class="input" id="propRate" data-marker-prop="rate">${selectOptions([[0, 'Slow'], [1, 'Normal'], [2, 'Fast']], cfg.rate)}</select></div>
+        </div>
+        <p class="hint small">Stationary cannon that fires slow projectiles. Touching the turret hurts.</p>`;
+    } else {
+      body = `${head}<p class="hint small">${escapeHtml(ENTITY_HINTS[def.key] || '')}</p>`;
+    }
+  }
+  return `<div class="divider"></div><div class="inspector" id="markerInspector">
+    <div class="panel-heading" style="margin-bottom:8px"><h3>Inspector</h3><span class="hint small">${editable ? 'Editable behaviour' : (def ? 'Marker' : 'No marker selected')}</span></div>
+    ${body}
+  </div>`;
+}
 
 function renderBrushPanel() {
   const p = current(); const panel = document.getElementById('brushPanel'); if (!panel) return;
@@ -743,7 +869,9 @@ function renderBrushPanel() {
   const entDef = !isTile ? ENTITIES[p.type].find(e => e.id === ed.brush.id) : null;
 
   let selHtml = '';
-  if (isErase) {
+  if (ed.tool === 'inspect') {
+    selHtml = `<div class="brush-selected"><canvas width="16" height="16" style="opacity:.55" class="checker-bg"></canvas><div class="brush-selected-info"><strong>Inspect</strong><span>Tap a placed marker to edit its behaviour in the inspector.</span></div></div>`;
+  } else if (isErase) {
     selHtml = `<div class="brush-selected"><canvas width="16" height="16" style="opacity:.35" class="checker-bg"></canvas><div class="brush-selected-info"><strong>Erase</strong><span>Removes the marker and terrain from a cell.</span></div></div>`;
   } else if (isTile) {
     const t = p.tiles[tileId];
@@ -771,6 +899,7 @@ function renderBrushPanel() {
         ${ENTITIES[p.type].map(e => `<button class="entity-btn ${!isErase && !isTile && ed.brush.id === e.id ? 'active' : ''}" data-brush="entity:${e.id}" title="${escapeHtml(e.name)}"><canvas width="16" height="16" class="checker-bg" data-brush-spr="${e.sprite}"></canvas><span>${escapeHtml(e.name)}</span></button>`).join('')}
       </div>
     </div>
+    ${markerInspectorHtml(p, activeLevel(p))}
     <div class="divider"></div>
     <div class="legend-list">
       <div><span class="legend-dot" style="background:var(--green)"></span>Solid tile — blocks movement</div>
@@ -787,12 +916,30 @@ function renderBrushPanel() {
     const i = Number(c.dataset.brushSpr);
     drawMiniCanvas(c, p.sprites[i].pixels, p.palettes.spr, true);
   });
+  $$('[data-inspector-spr]', panel).forEach(c => {
+    const i = Number(c.dataset.inspectorSpr);
+    drawMiniCanvas(c, p.sprites[i].pixels, p.palettes.spr, true);
+  });
   const selCanvas = document.getElementById('brushSelCanvas');
   if (selCanvas) {
-    if (isErase) { /* transparent */ }
+    if (isErase || ed.tool === 'inspect') { /* transparent */ }
     else if (isTile) drawMiniCanvas(selCanvas, p.tiles[tileId].pixels, p.palettes.bg, false);
     else if (entDef) drawMiniCanvas(selCanvas, p.sprites[entDef.sprite].pixels, p.palettes.spr, true);
   }
+  $$('[data-marker-prop]', panel).forEach(sel => sel.addEventListener('change', () => {
+    const curP = current(); const L = activeLevel(curP); const idx = ed.selectedMarker;
+    if (idx == null) return;
+    const key = platformerMarkerKey(L.entities[idx] | 0);
+    if (!key) return;
+    pushLevelUndo();
+    const cur = getMarkerProps(L, idx, key);
+    cur[sel.dataset.markerProp] = parseInt(sel.value, 10);
+    if (!L.entityProps) L.entityProps = {};
+    L.entityProps[idx] = normalizePlatformerMarkerProps(key, cur);
+    markDirty();
+    renderBrushPanel();
+    drawLevelCanvas();
+  }));
   panel.onclick = (e) => {
     const eraseBtn = e.target.closest('#btnBrushErase');
     if (eraseBtn) { setTool(isErase ? 'paint' : 'erase'); return; }
@@ -810,7 +957,7 @@ function renderBrushPanel() {
 // Art tab — pixel editor
 // ---------------------------------------------------------------------------
 const SPRITE_ROLES = {
-  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).'],
+  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.'],
   shmup: ['Your star fighter. Moves with the D-pad.', 'Straight-flying enemy (100 pts).', 'Zig-zagging enemy (150 pts).', 'Armoured gunship that fires aimed shots (300 pts).', 'Collect for an extra heart (+500 pts).', 'Tough drifting rock (50 pts).', 'The boss core — centre of the multi-part boss (5000 pts).', 'The boss’s armoured wings, mirrored on each side.', 'The boss’s lower cannon pods.'],
 };
 
@@ -1157,7 +1304,7 @@ function renderSettingsPanel() {
           <h3>Designer tips</h3>
           <div class="steps-list" style="margin-top:8px">
             ${isPlatformer
-              ? '<ul class="steps-list"><li>Add up to 10 stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. The game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li></ul>'
+              ? '<ul class="steps-list"><li>Add up to 10 stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. The game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate.</li></ul>'
               : '<ul class="steps-list"><li>Add up to 10 stages in the Design tab — each stage has its own starfield and enemy waves, played in order with Mission Complete between stages.</li><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Place the Boss marker on the last wave row — the mission can only be completed after the boss is destroyed.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>'}
           </div>
         </div>

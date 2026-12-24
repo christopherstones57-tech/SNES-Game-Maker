@@ -48,7 +48,8 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - 6-bit fixed-point physics: 1.5 px/frame run, ~5-tile jump, gravity, short-hop cut-off, tile collision.
 - Patrol enemies (Slime 100 pts, Spiker 200 pts) turn at walls and ledges. Stomp them by falling onto them; walking into them costs a heart.
 - Coins (+10), hearts (+1 heart), hazards (spikes/lava) and a Goal Flag (+1000, clears the stage).
-- Up to 31 markers (Start, Goal, enemies, collectibles), 32 active entity slots.
+- Up to 31 markers (Start, Goal, enemies, collectibles, moving platforms, springs and turrets), 32 active entity slots.
+- **Moving platforms, springs and turrets:** Paint their markers in Design, then tap **Inspect** (or paint a new marker) to edit its behaviour in the Inspector: moving platforms shuttle horizontally or vertically with selectable distance and speed; springs launch the hero upward with Low, Medium or High bounce; stationary turrets fire slow projectiles Left, Right or Both at Slow, Normal or Fast rate.
 - Tile properties: **Solid** blocks movement, **Hazard** costs a heart.
 - Stage Clear shows the score, then Start/A/B loads the next stage carrying score; after the last stage a **YOU WIN!** ending plays.
 

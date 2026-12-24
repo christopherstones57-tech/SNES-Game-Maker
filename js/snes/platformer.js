@@ -28,6 +28,8 @@ export function buildPlatformerSource(project, asset) {
 .equ ENT_OFF    $68
 .equ ENT_PX     $6A
 .equ ENT_PY     $6C
+.equ PROJ_PTR   $78
+.equ PROJ_BASE  $07C0
 .equ TITLE_X    ${asset.centers.title}
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
@@ -177,12 +179,23 @@ pl_zero_loop:
   inx
   cpx #$0200
   bne pl_zero_loop
+  ; clear turret projectiles (16 slots x 8 bytes)
+  lda #$0000
+  ldx #$0000
+pl_zero_proj:
+  sta PROJ_BASE,x
+  inx
+  inx
+  cpx #$0080
+  bne pl_zero_proj
   ldy #$0000
   ldx #$0000
 pl_spawn_loop:
   lda STAGE_WORK,y
   and #$00FF
-  beq pl_spawn_done
+  bne pl_spawn_has
+  brl pl_spawn_done
+pl_spawn_has:
   cmp #$0006
   beq pl_spawn_start
   ; store active entity record
@@ -203,6 +216,8 @@ pl_spawn_loop:
   asl a
   asl a
   sta ENT_BASE+4,x
+  lda STAGE_WORK+6,y
+  sta ENT_BASE+14,x
   lda ENT_BASE,x
   cmp #$0001
   bne pl_chk_spiker
@@ -221,7 +236,11 @@ pl_store_vx:
   sta ENT_BASE+8,x
   sta ENT_BASE+10,x
   sta ENT_BASE+12,x
-  sta ENT_BASE+14,x
+  lda ENT_BASE,x
+  cmp #$0007
+  bne pl_spawn_advance
+  jsr init_moving_platform
+pl_spawn_advance:
   txa
   clc
   adc #$0010
@@ -249,7 +268,7 @@ pl_spawn_next:
   clc
   adc #$0008
   tay
-  bra pl_spawn_loop
+  brl pl_spawn_loop
 pl_spawn_done:
   lda START_X
   sta PL_X
@@ -262,6 +281,85 @@ pl_spawn_done:
   sta PL_INV
   sta PL_FACING
   jsr update_camera
+  rts
+
+; Configure a moving platform entity from its packed extra word:
+; bits 0-3 distance tiles, bit 4 vertical, bits 5-6 speed (0 slow, 1 normal, 2 fast).
+; X = entity offset.
+init_moving_platform:
+  rep #$30
+  lda ENT_BASE+14,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  and #$0003
+  cmp #$0001
+  beq imp_speed_normal
+  bcc imp_speed_slow
+  lda #$0040
+  bra imp_speed_ready
+imp_speed_slow:
+  lda #$0020
+  bra imp_speed_ready
+imp_speed_normal:
+  lda #$0030
+imp_speed_ready:
+  sta TMP_W0
+  lda ENT_BASE+14,x
+  and #$000F
+  bne imp_dist_ok
+  lda #$0003
+imp_dist_ok:
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sta TMP_W1
+  lda ENT_BASE+14,x
+  and #$0010
+  bne imp_vertical
+  ; horizontal shuttle between marker x and x + distance (clamped to 0xFC00)
+  lda ENT_BASE+2,x
+  sta ENT_BASE+10,x
+  clc
+  adc TMP_W1
+  bcs imp_h_clamp
+  cmp #$FC01
+  bcc imp_h_ok
+imp_h_clamp:
+  lda #$FC00
+imp_h_ok:
+  sta ENT_BASE+12,x
+  lda TMP_W0
+  sta ENT_BASE+6,x
+  lda #$0000
+  sta ENT_BASE+8,x
+  rts
+imp_vertical:
+  ; vertical shuttle between marker y and y + distance (clamped to 0xF000)
+  lda ENT_BASE+4,x
+  sta ENT_BASE+10,x
+  clc
+  adc TMP_W1
+  bcs imp_v_clamp
+  cmp #$F001
+  bcc imp_v_ok
+imp_v_clamp:
+  lda #$F000
+imp_v_ok:
+  sta ENT_BASE+12,x
+  lda TMP_W0
+  sta ENT_BASE+8,x
+  lda #$0000
+  sta ENT_BASE+6,x
   rts
 
 ; ---------------------------------------------------------------------------
@@ -318,6 +416,214 @@ solid_at_px:
   lsr a
   sta TMP_ROW
   jsr cell_solid
+  rts
+
+; ---------------------------------------------------------------------------
+; Moving platforms
+; ---------------------------------------------------------------------------
+; Update every moving platform and carry the player when standing on one.
+update_moving_platforms:
+  rep #$30
+  ldx #$0000
+ump_loop:
+  lda ENT_BASE,x
+  and #$00FF
+  cmp #$0007
+  bne ump_next
+  jsr move_one_platform
+ump_next:
+  txa
+  clc
+  adc #$0010
+  tax
+  cpx #$0200
+  bne ump_loop
+  rts
+
+; Move one moving platform between its two endpoints and carry a rider.
+; X = entity offset; preserves X.
+move_one_platform:
+  rep #$30
+  lda ENT_BASE+2,x
+  sta TMP_W3
+  lda ENT_BASE+4,x
+  sta TMP_W4
+  lda #$0000
+  sta TMP_W2
+  lda PL_GROUND
+  beq mop_ride_done
+  ; feet must be touching the platform top
+  lda PL_Y
+  clc
+  adc #$0380
+  sec
+  sbc ENT_BASE+4,x
+  bcs mop_feet_pos
+  eor #$FFFF
+  inc a
+mop_feet_pos:
+  cmp #$0080
+  bcs mop_ride_done
+  ; horizontal overlap
+  lda PL_X
+  sec
+  sbc ENT_BASE+2,x
+  bcc mop_x_left
+  cmp #$0400
+  bcs mop_ride_done
+  bra mop_riding
+mop_x_left:
+  eor #$FFFF
+  inc a
+  cmp #$0300
+  bcs mop_ride_done
+mop_riding:
+  lda #$0001
+  sta TMP_W2
+mop_ride_done:
+  lda ENT_BASE+6,x
+  bne mop_horizontal
+  lda ENT_BASE+8,x
+  bne mop_v_nonzero
+  brl mop_done
+mop_v_nonzero:
+  bmi mop_v_neg
+  lda ENT_BASE+4,x
+  clc
+  adc ENT_BASE+8,x
+  cmp ENT_BASE+12,x
+  bcc mop_v_store
+  lda ENT_BASE+12,x
+  sta ENT_BASE+4,x
+  lda ENT_BASE+8,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+8,x
+  brl mop_after
+mop_v_store:
+  sta ENT_BASE+4,x
+  brl mop_after
+mop_v_neg:
+  lda ENT_BASE+4,x
+  clc
+  adc ENT_BASE+8,x
+  bcc mop_v_min
+  cmp ENT_BASE+10,x
+  beq mop_v_min
+  bcs mop_v_store
+mop_v_min:
+  lda ENT_BASE+10,x
+  sta ENT_BASE+4,x
+  lda ENT_BASE+8,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+8,x
+  brl mop_after
+mop_horizontal:
+  bmi mop_h_neg
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  cmp ENT_BASE+12,x
+  bcc mop_h_store
+  lda ENT_BASE+12,x
+  sta ENT_BASE+2,x
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+  brl mop_after
+mop_h_store:
+  sta ENT_BASE+2,x
+  brl mop_after
+mop_h_neg:
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  bcc mop_h_min
+  cmp ENT_BASE+10,x
+  beq mop_h_min
+  bcs mop_h_store
+mop_h_min:
+  lda ENT_BASE+10,x
+  sta ENT_BASE+2,x
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+mop_after:
+  lda TMP_W2
+  beq mop_done
+  lda ENT_BASE+2,x
+  sec
+  sbc TMP_W3
+  clc
+  adc PL_X
+  sta PL_X
+  lda ENT_BASE+4,x
+  sec
+  sbc TMP_W4
+  clc
+  adc PL_Y
+  sta PL_Y
+mop_done:
+  rts
+
+; Land the falling player on top of any moving platform.
+; Returns A16 = 1 (and zero flag clear) when it landed.
+check_platform_landing:
+  rep #$30
+  lda PL_Y
+  clc
+  adc #$0380
+  sta TMP_W0
+  sec
+  sbc PL_VY
+  sta TMP_W1
+  ldx #$0000
+cpl_loop:
+  lda ENT_BASE,x
+  and #$00FF
+  cmp #$0007
+  bne cpl_next
+  lda PL_X
+  sec
+  sbc ENT_BASE+2,x
+  bcc cpl_x_left
+  cmp #$0400
+  bcs cpl_next
+  bra cpl_x_ok
+cpl_x_left:
+  eor #$FFFF
+  inc a
+  cmp #$0300
+  bcs cpl_next
+cpl_x_ok:
+  lda ENT_BASE+4,x
+  cmp TMP_W1
+  bcc cpl_next
+  cmp TMP_W0
+  beq cpl_land
+  bcs cpl_next
+cpl_land:
+  lda ENT_BASE+4,x
+  sec
+  sbc #$0380
+  sta PL_Y
+  lda #$0000
+  sta PL_VY
+  lda #$0001
+  sta PL_GROUND
+  lda #$0001
+  rts
+cpl_next:
+  txa
+  clc
+  adc #$0010
+  tax
+  cpx #$0200
+  bne cpl_loop
+  lda #$0000
   rts
 
 ; ---------------------------------------------------------------------------
@@ -523,6 +829,10 @@ mpy_has_vy:
   clc
   adc PL_VY
   sta PL_Y
+  jsr check_platform_landing
+  beq mpy_tile_check
+  rts
+mpy_tile_check:
   lda PL_Y
   clc
   adc #$037F
@@ -875,6 +1185,18 @@ update_one_entity:
   lda ENT_BASE,x
   and #$00FF
   sta TMP_TILE
+  cmp #$0007
+  bne uoe_chk8
+  brl uoe_platform
+uoe_chk8:
+  cmp #$0008
+  bne uoe_chk9
+  brl uoe_spring
+uoe_chk9:
+  cmp #$0009
+  bne uoe_chk3
+  brl uoe_turret
+uoe_chk3:
   cmp #$0003
   beq uoe_collect
   cmp #$0004
@@ -954,6 +1276,251 @@ uoe_goal_touch:
   sta PL_VX
   sta PL_VY
   rts
+uoe_platform:
+  rts
+uoe_spring:
+  jsr ent_touch_player
+  beq uoe_spring_done
+  lda PL_VY
+  bmi uoe_spring_done
+  lda ENT_BASE+14,x
+  and #$0003
+  beq uoe_spring_low
+  cmp #$0002
+  beq uoe_spring_high
+  lda #$FE40
+  bra uoe_spring_set
+uoe_spring_low:
+  lda #$FE80
+  bra uoe_spring_set
+uoe_spring_high:
+  lda #$FE00
+uoe_spring_set:
+  sta PL_VY
+  lda #$0000
+  sta PL_GROUND
+  lda #SFX_JUMP
+  jsr sfx_play
+uoe_spring_done:
+  rts
+uoe_turret:
+  lda ENT_BASE+12,x
+  inc a
+  sta ENT_BASE+12,x
+  lda ENT_BASE+14,x
+  lsr a
+  lsr a
+  and #$0003
+  cmp #$0001
+  beq uoe_turret_rate_normal
+  bcc uoe_turret_rate_slow
+  lda #$0040
+  bra uoe_turret_rate_ready
+uoe_turret_rate_slow:
+  lda #$0096
+  bra uoe_turret_rate_ready
+uoe_turret_rate_normal:
+  lda #$0064
+uoe_turret_rate_ready:
+  sta TMP_W0
+  lda ENT_BASE+12,x
+  cmp TMP_W0
+  bcc uoe_turret_no_fire
+  lda #$0000
+  sta ENT_BASE+12,x
+  jsr turret_fire
+uoe_turret_no_fire:
+  jsr ent_touch_player
+  beq uoe_turret_done
+  jsr hurt_player
+uoe_turret_done:
+  rts
+
+; Fire a slow projectile from turret entity X according to its facing config.
+turret_fire:
+  rep #$30
+  lda ENT_BASE+2,x
+  clc
+  adc #$0100
+  sta TMP_W0
+  lda ENT_BASE+4,x
+  clc
+  adc #$0100
+  sta TMP_W1
+  lda ENT_BASE+14,x
+  and #$0003
+  beq tf_left
+  cmp #$0001
+  beq tf_right
+  lda #$0028
+  sta TMP_W2
+  jsr spawn_projectile
+  lda #$FFD8
+  sta TMP_W2
+  jsr spawn_projectile
+  bra tf_sound
+tf_left:
+  lda #$FFD8
+  sta TMP_W2
+  jsr spawn_projectile
+  bra tf_sound
+tf_right:
+  lda #$0028
+  sta TMP_W2
+  jsr spawn_projectile
+tf_sound:
+  lda #SFX_SHOT
+  jsr sfx_play
+  rts
+
+; Spawn a projectile at TMP_W0/TMP_W1 with horizontal velocity TMP_W2.
+spawn_projectile:
+  rep #$30
+  phx
+  phy
+  ldy #$0000
+spj_find:
+  lda PROJ_BASE+6,y
+  beq spj_free
+  tya
+  clc
+  adc #$0008
+  tay
+  cpy #$0080
+  bne spj_find
+  ply
+  plx
+  rts
+spj_free:
+  lda TMP_W0
+  sta PROJ_BASE,y
+  lda TMP_W1
+  sta PROJ_BASE+2,y
+  lda TMP_W2
+  sta PROJ_BASE+4,y
+  lda #$0001
+  sta PROJ_BASE+6,y
+  ply
+  plx
+  rts
+
+; Move turret projectiles, stop them on solid tiles and hurt the player on touch.
+update_projectiles:
+  rep #$30
+  lda #$0000
+  sta PROJ_PTR
+upj_loop:
+  ldx PROJ_PTR
+  lda PROJ_BASE+6,x
+  beq upj_next
+  lda PROJ_BASE+4,x
+  bmi upj_move_left
+  lda PROJ_BASE,x
+  clc
+  adc PROJ_BASE+4,x
+  bcs upj_kill
+  bra upj_moved
+upj_move_left:
+  lda PROJ_BASE,x
+  clc
+  adc PROJ_BASE+4,x
+  bcc upj_kill
+upj_moved:
+  sta PROJ_BASE,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  lda PROJ_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne upj_kill
+  ldx PROJ_PTR
+  jsr proj_hits_player
+  beq upj_next
+  ldx PROJ_PTR
+  lda #$0000
+  sta PROJ_BASE+6,x
+  jsr hurt_player
+  bra upj_next
+upj_kill:
+  ldx PROJ_PTR
+  lda #$0000
+  sta PROJ_BASE+6,x
+upj_next:
+  lda PROJ_PTR
+  clc
+  adc #$0008
+  sta PROJ_PTR
+  cmp #$0080
+  bne upj_loop
+  rts
+
+; proj_hits_player: X = projectile offset -> A16 = 1 when overlapping the hero.
+proj_hits_player:
+  rep #$20
+  lda PROJ_BASE,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_W0
+  lda PROJ_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_W1
+  lda TMP_W0
+  clc
+  adc #$0008
+  cmp PL_PX
+  bcc php_no
+  beq php_no
+  lda PL_PX
+  clc
+  adc #$000C
+  cmp TMP_W0
+  bcc php_no
+  beq php_no
+  lda TMP_W1
+  clc
+  adc #$0008
+  cmp PL_PY
+  bcc php_no
+  beq php_no
+  lda PL_PY
+  clc
+  adc #$000E
+  cmp TMP_W1
+  bcc php_no
+  beq php_no
+  lda #$0001
+  rts
+php_no:
+  lda #$0000
+  rts
 
 update_entities:
   rep #$30
@@ -1016,6 +1583,7 @@ gu_done:
 
 update_playing:
   rep #$30
+  jsr update_moving_platforms
   ; horizontal intent
   lda #$0000
   sta PL_VX
@@ -1120,6 +1688,10 @@ up_after_hazard:
   cmp #STATE_PLAY
   bne up_done
   jsr update_entities
+  lda GAME_STATE
+  cmp #STATE_PLAY
+  bne up_done
+  jsr update_projectiles
 up_done:
   rts
 
@@ -1192,6 +1764,16 @@ dw_ent_loop:
   rep #$20
   lda #$0030            ; OAM priority 3 so sprites draw in front of BG1
   sta SPR_ATTR
+  lda ENT_BASE,x
+  and #$00FF
+  cmp #$0009
+  bne dw_ent_attr_ready
+  lda ENT_BASE+14,x
+  and #$0003
+  bne dw_ent_attr_ready
+  lda #$0070            ; left-facing turret
+  sta SPR_ATTR
+dw_ent_attr_ready:
   jsr add_spr16
   rep #$20
 dw_ent_next:
@@ -1201,6 +1783,42 @@ dw_ent_next:
   tax
   cpx #$0200
   bne dw_ent_loop
+  ; turret projectiles (8x8 font tile 51)
+  ldx #$0000
+dw_proj_loop:
+  lda PROJ_BASE+6,x
+  beq dw_proj_next
+  lda PROJ_BASE,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sec
+  sbc CAM_X
+  sta SPR_X
+  lda PROJ_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta SPR_Y
+  lda #$0033
+  sta SPR_TILE
+  lda #$0031
+  sta SPR_ATTR
+  jsr add_spr8
+  rep #$20
+dw_proj_next:
+  txa
+  clc
+  adc #$0008
+  tax
+  cpx #$0080
+  bne dw_proj_loop
   rts
 
 build_oam:
@@ -1336,7 +1954,7 @@ bo_end:
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
-    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03',
+    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08',
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
     `msg_win: .byte ${asset.messages.win.join(',')}`,

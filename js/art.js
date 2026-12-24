@@ -720,10 +720,66 @@ function sprBossPod() {
   outline(p, 5);
   return p;
 }
+function sprPlatform() {
+  const p = blankPixels(0);
+  // metallic deck (top row is the landing surface)
+  row(p, 0, 1, 14, 2);
+  row(p, 1, 0, 15, 3);
+  row(p, 2, 0, 15, 4);
+  row(p, 3, 1, 14, 5);
+  px(p, 1, 1, 6); px(p, 14, 1, 6);
+  px(p, 2, 2, 1); px(p, 13, 2, 1);
+  // hover thrusters underneath
+  rect(p, 3, 4, 2, 4, 4); rect(p, 11, 4, 2, 4, 4);
+  px(p, 3, 8, 10); px(p, 4, 8, 10); px(p, 11, 8, 10); px(p, 12, 8, 10);
+  rect(p, 7, 4, 2, 3, 3);
+  px(p, 7, 7, 10); px(p, 8, 7, 10);
+  return p;
+}
+function sprSpring() {
+  const p = blankPixels(0);
+  // top plate
+  rect(p, 2, 1, 12, 3, 6);
+  row(p, 1, 2, 13, 7);
+  px(p, 3, 2, 1); px(p, 12, 2, 1);
+  // spring coil
+  for (let y = 5; y <= 10; y += 2) {
+    row(p, y, 4, 11, 2);
+    row(p, y + 1, 6, 9, 3);
+  }
+  // base plate
+  rect(p, 1, 12, 14, 3, 4);
+  row(p, 12, 1, 14, 3);
+  px(p, 2, 14, 5); px(p, 13, 14, 5);
+  outline(p, 5);
+  return p;
+}
+function sprTurret() {
+  const p = blankPixels(0);
+  // base
+  rect(p, 2, 11, 12, 4, 4);
+  row(p, 11, 2, 13, 3);
+  px(p, 3, 14, 5); px(p, 12, 14, 5);
+  // dome
+  ellipse(p, 8, 9, 5.2, 4.2, 15);
+  ellipse(p, 8, 8.4, 3.8, 2.8, 3);
+  ellipse(p, 8, 8.4, 2, 2, 4);
+  // barrel pointing right
+  rect(p, 9, 6, 6, 4, 3);
+  rect(p, 10, 7, 5, 2, 4);
+  px(p, 14, 7, 1); px(p, 14, 8, 1);
+  px(p, 14, 6, 5); px(p, 14, 9, 5);
+  // eye and top lights
+  ellipse(p, 7, 8, 1.6, 1.6, 8); px(p, 7, 8, 1);
+  px(p, 5, 5, 10); px(p, 10, 5, 10);
+  outline(p, 5);
+  return p;
+}
 
 const PLATFORMER_SPRITE_DEFS = [
   ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
   ['Goal Flag', sprFlag], ['Heart', sprHeart], ['Spiker', sprSpiker],
+  ['Moving Platform', sprPlatform], ['Spring', sprSpring], ['Turret', sprTurret],
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
@@ -738,6 +794,9 @@ export const PLATFORMER_ENTITIES = [
   { id: 4, key: 'heart', name: 'Heart', sprite: 4 },
   { id: 5, key: 'goal', name: 'Goal', sprite: 3 },
   { id: 6, key: 'start', name: 'Start', sprite: 0 },
+  { id: 7, key: 'platform', name: 'Moving Platform', sprite: 6 },
+  { id: 8, key: 'spring', name: 'Spring', sprite: 7 },
+  { id: 9, key: 'turret', name: 'Turret', sprite: 8 },
 ];
 export const SHMUP_ENTITIES = [
   { id: 1, key: 'scout', name: 'Scout', sprite: 1 },
@@ -796,6 +855,7 @@ function emptyLevel(type) {
     cols, rows,
     tiles: new Array(cols * rows).fill(0),
     entities: new Array(cols * rows).fill(0), // entity type id per cell (0 = none)
+    entityProps: {}, // per-marker behaviour for platformer markers
   };
 }
 function putTile(level, c, r, t) {

@@ -188,15 +188,56 @@ export function buildCollision(project, level) {
   return out;
 }
 
+// Platformer marker behaviour configs (packed into the spawn record's extra word).
+export const PLATFORMER_MARKER_DEFAULTS = {
+  platform: { axis: 0, dist: 3, speed: 1 },
+  spring: { power: 1 },
+  turret: { face: 1, rate: 1 },
+};
+const PLATFORMER_MARKER_KEYS = { 7: 'platform', 8: 'spring', 9: 'turret' };
+export function platformerMarkerKey(type) { return PLATFORMER_MARKER_KEYS[type | 0] || null; }
+function markerInt(v, lo, hi, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.trunc(n))) : fallback;
+}
+export function normalizePlatformerMarkerProps(key, raw) {
+  const d = PLATFORMER_MARKER_DEFAULTS[key];
+  if (!d) return null;
+  const r = raw && typeof raw === 'object' ? raw : {};
+  if (key === 'platform') {
+    return {
+      axis: markerInt(r.axis, 0, 1, d.axis),
+      dist: markerInt(r.dist, 1, 6, d.dist),
+      speed: markerInt(r.speed, 0, 2, d.speed),
+    };
+  }
+  if (key === 'spring') return { power: markerInt(r.power, 0, 2, d.power) };
+  return {
+    face: markerInt(r.face, 0, 2, d.face),
+    rate: markerInt(r.rate, 0, 2, d.rate),
+  };
+}
+export function packPlatformerMarkerExtra(key, raw) {
+  const props = normalizePlatformerMarkerProps(key, raw);
+  if (!props) return 0;
+  if (key === 'platform') return (props.dist & 0x0F) | ((props.axis & 1) << 4) | ((props.speed & 3) << 5);
+  if (key === 'spring') return props.power & 3;
+  if (key === 'turret') return (props.face & 3) | ((props.rate & 3) << 2);
+  return 0;
+}
+
 // Spawn table records are 8 bytes: type(2), x(2), y(2), extra(2); type 0 ends it.
 export function buildPlatformerSpawns(project, level) {
   const recs = [];
   const L = level || project.levels[0];
   for (let r = 0; r < 16; r++) {
     for (let c = 0; c < 64; c++) {
-      const type = L.entities[r * 64 + c] | 0;
+      const idx = r * 64 + c;
+      const type = L.entities[idx] | 0;
       if (!type) continue;
-      recs.push({ type, x: c * 16, y: r * 16, extra: 0 });
+      const key = platformerMarkerKey(type);
+      const extra = key && L.entityProps ? packPlatformerMarkerExtra(key, L.entityProps[idx]) : 0;
+      recs.push({ type, x: c * 16, y: r * 16, extra });
     }
   }
   const maxActive = 30; // Start + 30 active + terminator fits comfortably.
