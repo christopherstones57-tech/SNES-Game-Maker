@@ -186,6 +186,20 @@ shs_zero_eb:
   sta SCROLL_Y
   rts
 
+; The starfield must stream downward past the ship (which flies up the screen),
+; so SCROLL_Y runs backwards through the repeating 256 px tile pattern.
+scroll_starfield:
+  rep #$20
+  lda STAGE_SCROLL
+  and #$00FF
+  eor #$00FF
+  inc a
+  and #$00FF
+  sta SCROLL_Y
+  lda #$0000
+  sta SCROLL_X
+  rts
+
 update_player_px:
   rep #$20
   lda SH_X
@@ -937,10 +951,7 @@ gu_other:
   lda STAGE_SCROLL
   inc a
   sta STAGE_SCROLL
-  and #$00FF
-  sta SCROLL_Y
-  lda #$0000
-  sta SCROLL_X
+  jsr scroll_starfield
   lda NEW_W
   and #$9080
   beq gu_done
@@ -959,10 +970,7 @@ update_playing:
   lda STAGE_SCROLL
   inc a
   sta STAGE_SCROLL
-  and #$00FF
-  sta SCROLL_Y
-  lda #$0000
-  sta SCROLL_X
+  jsr scroll_starfield
   jsr move_ship
   jsr update_player_px
   lda SH_FIRE

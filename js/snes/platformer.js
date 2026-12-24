@@ -438,7 +438,14 @@ mpx_left:
   clc
   adc PL_VX
   sta PL_X
-  bmi mpx_left_edge
+  bcs mpx_left_ok
+  ; borrow out of the 16-bit add: the hitbox crossed the left edge of the level
+mpx_left_edge:
+  lda #$0000
+  sta PL_X
+  sta PL_VX
+  rts
+mpx_left_ok:
   lda PL_X
   lsr a
   lsr a
@@ -481,11 +488,6 @@ mpx_left:
   sta TMP_ROW
   jsr cell_solid
   bne mpx_hit_left
-  rts
-mpx_left_edge:
-  lda #$0000
-  sta PL_X
-  sta PL_VX
   rts
 mpx_hit_left:
   lda TMP_COL
