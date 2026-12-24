@@ -12,6 +12,9 @@ export function buildPlatformerSource(project, asset) {
 .equ START_LIVES ${Math.max(1, Math.min(9, project.settings.lives | 0))}
 .equ STAGE_COUNT ${asset.stageCount}
 .equ CLOUD_SPR_TILE ${asset.sprTileTable[9]}
+.equ HERO_RUN1_TILE ${asset.sprTileTable[10]}
+.equ HERO_RUN2_TILE ${asset.sprTileTable[11]}
+.equ HERO_RUN3_TILE ${asset.sprTileTable[12]}
 
 ; ---- Platformer direct page vars ----
 .equ PL_X       $50
@@ -45,6 +48,8 @@ export function buildPlatformerSource(project, asset) {
 .equ RBD_LEFT   $8A
 .equ RBD_PTR    $8C
 .equ RBD_CNT    $8E
+.equ PL_ANIM_FRM $90
+.equ PL_ANIM_TMR $92
 .equ TITLE_X    ${asset.centers.title}
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
@@ -700,6 +705,8 @@ pl_spawn_done:
   sta PL_GROUND
   sta PL_INV
   sta PL_FACING
+  sta PL_ANIM_FRM
+  sta PL_ANIM_TMR
   jsr update_camera
   jsr stream_rebuild
   lda #$0000
@@ -1977,6 +1984,31 @@ up_grav_done:
   lda #$0000
   sta PL_GROUND
   jsr move_player_y
+  ; advance the 3-frame run cycle while moving on the ground
+  lda PL_GROUND
+  beq up_anim_idle
+  lda PL_VX
+  beq up_anim_idle
+  lda PL_ANIM_TMR
+  beq up_anim_next
+  dec PL_ANIM_TMR
+  bra up_anim_done
+up_anim_next:
+  lda #$0005
+  sta PL_ANIM_TMR
+  lda PL_ANIM_FRM
+  inc a
+  cmp #$0004
+  bcc up_anim_store
+  lda #$0001
+up_anim_store:
+  sta PL_ANIM_FRM
+  bra up_anim_done
+up_anim_idle:
+  lda #$0000
+  sta PL_ANIM_FRM
+  sta PL_ANIM_TMR
+up_anim_done:
   ; falling off the map
   lda PL_Y
   cmp #$07D0
@@ -2044,7 +2076,23 @@ dw_draw_player:
   sta SPR_X
   lda PL_PY
   sta SPR_Y
+  lda PL_ANIM_FRM
+  beq dw_tile_idle
+  cmp #$0001
+  beq dw_tile_run1
+  cmp #$0002
+  beq dw_tile_run2
+  lda #HERO_RUN3_TILE
+  bra dw_tile_ready
+dw_tile_run1:
+  lda #HERO_RUN1_TILE
+  bra dw_tile_ready
+dw_tile_run2:
+  lda #HERO_RUN2_TILE
+  bra dw_tile_ready
+dw_tile_idle:
   lda #$0000
+dw_tile_ready:
   sta SPR_TILE
   lda #$0030            ; OAM priority 3: in front of high-priority terrain and clouds
   sta SPR_ATTR

@@ -586,6 +586,71 @@ function sprHero() {
   outline(p, 5);
   return p;
 }
+// Hero run cycle, frame 1: stride with the front leg and opposite arm forward.
+function sprHeroRun1() {
+  const p = blankPixels(0);
+  // legs and boots
+  rect(p, 4, 11, 3, 3, 12); rect(p, 3, 13, 3, 2, 4);
+  rect(p, 9, 11, 3, 3, 12); rect(p, 10, 13, 4, 2, 4);
+  // torso
+  rect(p, 4, 7, 8, 5, 8); rect(p, 4, 7, 2, 5, 9);
+  rect(p, 6, 9, 5, 3, 11); px(p, 7, 9, 7); px(p, 10, 9, 7); row(p, 11, 6, 10, 12);
+  // arms
+  rect(p, 2, 8, 2, 3, 6); px(p, 2, 11, 8); px(p, 1, 11, 8);
+  rect(p, 12, 8, 2, 4, 6); px(p, 13, 12, 8);
+  rect(p, 2, 8, 2, 2, 8); rect(p, 12, 8, 2, 2, 8);
+  // head
+  ellipse(p, 8, 4.3, 3.7, 3.7, 6);
+  // cap
+  ellipse(p, 8, 2.7, 4.3, 2.4, 8); row(p, 3, 8, 13, 8); row(p, 3, 4, 7, 9); px(p, 12, 3, 1);
+  px(p, 10, 4, 5); px(p, 11, 4, 5); px(p, 9, 3, 8);
+  px(p, 6, 5, 7); px(p, 11, 5, 7);
+  outline(p, 5);
+  return p;
+}
+// Hero run cycle, frame 2: passing pose with one knee lifted.
+function sprHeroRun2() {
+  const p = blankPixels(0);
+  // legs and boots
+  rect(p, 5, 11, 3, 4, 12); rect(p, 4, 14, 4, 2, 4);
+  rect(p, 9, 11, 3, 2, 12); rect(p, 9, 13, 4, 2, 4);
+  // torso
+  rect(p, 4, 7, 8, 5, 8); rect(p, 4, 7, 2, 5, 9);
+  rect(p, 6, 9, 5, 3, 11); px(p, 7, 9, 7); px(p, 10, 9, 7); row(p, 11, 6, 10, 12);
+  // arms
+  rect(p, 2, 8, 2, 4, 6); rect(p, 12, 8, 2, 4, 6); px(p, 2, 11, 8); px(p, 13, 11, 8);
+  rect(p, 2, 8, 2, 2, 8); rect(p, 12, 8, 2, 2, 8);
+  // head
+  ellipse(p, 8, 4.3, 3.7, 3.7, 6);
+  // cap
+  ellipse(p, 8, 2.7, 4.3, 2.4, 8); row(p, 3, 8, 13, 8); row(p, 3, 4, 7, 9); px(p, 12, 3, 1);
+  px(p, 10, 4, 5); px(p, 11, 4, 5); px(p, 9, 3, 8);
+  px(p, 6, 5, 7); px(p, 11, 5, 7);
+  outline(p, 5);
+  return p;
+}
+// Hero run cycle, frame 3: opposite stride with the other arm forward.
+function sprHeroRun3() {
+  const p = blankPixels(0);
+  // legs and boots
+  rect(p, 4, 11, 3, 3, 12); rect(p, 2, 13, 4, 2, 4);
+  rect(p, 9, 11, 3, 3, 12); rect(p, 9, 13, 3, 2, 4);
+  // torso
+  rect(p, 4, 7, 8, 5, 8); rect(p, 4, 7, 2, 5, 9);
+  rect(p, 6, 9, 5, 3, 11); px(p, 7, 9, 7); px(p, 10, 9, 7); row(p, 11, 6, 10, 12);
+  // arms
+  rect(p, 2, 8, 2, 4, 6); px(p, 2, 12, 8);
+  rect(p, 12, 8, 2, 3, 6); px(p, 13, 11, 8); px(p, 14, 11, 8);
+  rect(p, 2, 8, 2, 2, 8); rect(p, 12, 8, 2, 2, 8);
+  // head
+  ellipse(p, 8, 4.3, 3.7, 3.7, 6);
+  // cap
+  ellipse(p, 8, 2.7, 4.3, 2.4, 8); row(p, 3, 8, 13, 8); row(p, 3, 4, 7, 9); px(p, 12, 3, 1);
+  px(p, 10, 4, 5); px(p, 11, 4, 5); px(p, 9, 3, 8);
+  px(p, 6, 5, 7); px(p, 11, 5, 7);
+  outline(p, 5);
+  return p;
+}
 function sprSlime() {
   const p = blankPixels(0);
   ellipse(p, 8, 11, 6.3, 5.2, 13);
@@ -856,6 +921,7 @@ const PLATFORMER_SPRITE_DEFS = [
   ['Goal Flag', sprFlag], ['Heart', sprHeart], ['Spiker', sprSpiker],
   ['Moving Platform', sprPlatform], ['Spring', sprSpring], ['Turret', sprTurret],
   ['Cloud Sprite', sprCloud],
+  ['Hero Run 1', sprHeroRun1], ['Hero Run 2', sprHeroRun2], ['Hero Run 3', sprHeroRun3],
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
