@@ -1200,7 +1200,11 @@ function connectedGamepads() {
 function gamepadPolicyAllows() {
   try {
     const policy = document.permissionsPolicy || document.featurePolicy;
-    if (policy && typeof policy.allowsFeature === 'function') return policy.allowsFeature('gamepad');
+    if (policy && typeof policy.allowsFeature === 'function') {
+      if (policy.allowsFeature('gamepad')) return true;
+      // Only trust a blocking answer when the studio really is inside an embed.
+      return window.top === window;
+    }
   } catch (e) { /* not exposed */ }
   return true;
 }
@@ -1219,7 +1223,7 @@ function gamepadStatus() {
     return { connected: true, text: `Controller ready: ${names.join(' / ')}${pads.length > 1 ? ` (${pads.length} connected)` : ''}` };
   }
   if (typeof navigator.getGamepads !== 'function') return { connected: false, text: 'No gamepad support in this browser' };
-  if (!gamepadPolicyAllows()) return { connected: false, text: 'Controllers blocked in this embed — open the game in its own tab for Bluetooth pads' };
+  if (!gamepadPolicyAllows()) return { connected: false, blocked: true, text: 'Controllers blocked in this embed — open in a new tab for Bluetooth pads' };
   return { connected: false, text: 'No controller — pair a Bluetooth pad, then press a button on it' };
 }
 
@@ -1293,7 +1297,7 @@ function openEmulatorModal(built) {
     </div>
     <div class="modal-foot">
       <span>In-browser play: EmulatorJS · snes9x core · D-pad move · A/B jump or fire · Start — keyboard, USB or Bluetooth pad</span>
-      <span class="gamepad-status" id="emuGamepad"><span class="gamepad-dot"></span><span id="emuGamepadText">Checking for controllers…</span></span>
+      <span class="gamepad-status" id="emuGamepad"><span class="gamepad-dot"></span><span id="emuGamepadText">Checking for controllers…</span><button class="gamepad-popout" id="emuPopout" type="button">Open in new tab</button></span>
     </div>
   </div>`;
   document.body.appendChild(wrap);
@@ -1326,11 +1330,16 @@ function openEmulatorModal(built) {
 
   const padBox = wrap.querySelector('#emuGamepad');
   const padText = wrap.querySelector('#emuGamepadText');
+  const popout = wrap.querySelector('#emuPopout');
+  popout.addEventListener('click', () => {
+    try { window.open(location.href, '_blank', 'noopener'); } catch (e) { /* ignore */ }
+  });
   const refreshGamepad = () => {
     if (!emulatorModal || emulatorModal !== wrap) return;
     const s = gamepadStatus();
     padText.textContent = s.text;
     padBox.classList.toggle('connected', s.connected);
+    padBox.classList.toggle('blocked', !!s.blocked);
   };
   refreshGamepad();
   emulatorPadTimer = setInterval(refreshGamepad, 600);

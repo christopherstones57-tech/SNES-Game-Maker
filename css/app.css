@@ -347,6 +347,9 @@ button { cursor: pointer; touch-action: manipulation; }
 .gamepad-status .gamepad-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 3px rgba(109, 118, 163, .18); flex: 0 0 auto; }
 .gamepad-status.connected { color: #eafff2; border-color: rgba(75, 227, 138, .55); background: rgba(75, 227, 138, .12); }
 .gamepad-status.connected .gamepad-dot { background: var(--green); box-shadow: 0 0 0 3px rgba(75, 227, 138, .22); }
+.gamepad-status.blocked { color: #ffe7c2; border-color: rgba(255, 207, 92, .55); background: rgba(255, 207, 92, .12); }
+.gamepad-popout { display: none; margin-left: 2px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--text); font-weight: 700; font-size: 11px; }
+.gamepad-status.blocked .gamepad-popout { display: inline-block; }
 
 /* Responsive */
 @media (max-width: 900px) {
