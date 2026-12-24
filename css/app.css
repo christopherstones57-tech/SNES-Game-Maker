@@ -131,6 +131,9 @@ button { cursor: pointer; touch-action: manipulation; }
 .home-title { font-size: clamp(36px, 7vw, 64px); line-height: .98; margin: 12px 0 16px; letter-spacing: -.03em; font-weight: 900; }
 .home-title span { background: linear-gradient(90deg, var(--violet-2), var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .home-lead { color: var(--muted); font-size: 17px; max-width: 560px; }
+.home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 20px; }
+.home-play-btn { min-height: 48px; padding: 11px 20px; border-radius: 14px; font-size: 15.5px; }
+.home-actions .hint { max-width: 300px; }
 .home-points { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .hero-console {
   position: relative; border-radius: 22px; padding: 18px; background: linear-gradient(160deg, #242a55, #141833 70%);
@@ -199,6 +202,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .project-title-input:focus { border-color: var(--violet-2); background: #0d1024; }
 .project-sub { color: var(--dim); font-size: 11.5px; padding-left: 0; display: flex; gap: 6px; align-items: center; }
 .save-state { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.topbar-play { flex: 0 0 auto; padding: 6px 12px; }
 
 .tabs {
   display: flex; gap: 6px; padding: 8px 12px; background: rgba(12, 15, 33, .78);
@@ -383,6 +387,8 @@ button { cursor: pointer; touch-action: manipulation; }
   .topbar { padding-left: 10px; padding-right: 10px; gap: 6px; }
   .brand-chip .brand-text { display: none; }
   .save-state { display: none; }
+  .topbar-play-label { display: none; }
+  .topbar-play { padding: 6px 9px; min-height: 36px; }
   .tabs { padding: 6px 8px; }
   .tab-btn { padding: 8px 11px; font-size: 13px; }
   .panel-scroll { padding: 12px; }

@@ -67,6 +67,13 @@ function getSamples() {
   if (!samples) samples = { platformer: createProject('platformer'), shmup: createProject('shmup') };
   return samples;
 }
+function startTestPlay(project) {
+  try {
+    openEmulatorModal(buildRom(project));
+  } catch (e) {
+    toast(`Could not build the test ROM: ${e.message}`);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Storage and project normalization
@@ -212,6 +219,10 @@ function renderHome() {
         <div class="home-kicker">16-bit game studio · in your pocket</div>
         <h1 class="home-title">Make real <span>SNES games.</span></h1>
         <p class="home-lead">Design a platformer or a space shooter, paint your own pixel art, and export a finished Super Nintendo ROM that plays in Snes9x, bsnes, RetroArch and on original hardware.</p>
+        <div class="home-actions">
+          <button class="btn btn-gold home-play-btn" id="btnHomePlay">${ICONS.play} Test Play Game</button>
+          <span class="hint small">Jump straight into the sample cartridge — keyboard, USB or Bluetooth gamepad.</span>
+        </div>
         <div class="home-points">
           <span class="badge cyan">No code needed</span>
           <span class="badge">Real 65816 engine</span>
@@ -250,6 +261,8 @@ function renderHome() {
     drawPreview(canvas, type === 'shmup' ? s.shmup : s.platformer);
   });
   $$('[data-new]').forEach(btn => btn.addEventListener('click', () => createFromTemplate(btn.dataset.new)));
+  const homePlay = document.getElementById('btnHomePlay');
+  if (homePlay) homePlay.addEventListener('click', () => startTestPlay(s.platformer));
   $$('[data-open]').forEach(card => {
     card.addEventListener('click', (e) => {
       if (e.target.closest('[data-del]')) return;
@@ -341,6 +354,7 @@ function renderEditor() {
         <input class="project-title-input" id="projectNameTop" value="${escapeHtml(p.name)}" maxlength="48" aria-label="Project name">
         <div class="project-sub"><span class="badge ${p.type === 'shmup' ? 'cyan' : ''}">${info.label}</span><span class="save-state" id="saveState">Saved</span></div>
       </div>
+      <button class="btn btn-sm btn-gold topbar-play" id="btnTopPlay" title="Test play this game" aria-label="Test play this game">${ICONS.play}<span class="topbar-play-label">Test Play</span></button>
     </header>
     <nav class="tabs" aria-label="Editor sections">
       ${tabs.map(([id, label, ico]) => `<button class="tab-btn ${ed.tab === id ? 'active' : ''}" data-tab="${id}"><span class="tab-ico">${ico}</span>${label}</button>`).join('')}
@@ -349,6 +363,7 @@ function renderEditor() {
   </div>`;
 
   $('#btnBack').addEventListener('click', () => { persistNow(); renderHome(); });
+  $('#btnTopPlay').addEventListener('click', () => startTestPlay(p));
   const nameInput = $('#projectNameTop');
   nameInput.addEventListener('input', () => {
     const v = nameInput.value.trim() || 'Untitled Game';

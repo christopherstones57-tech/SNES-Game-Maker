@@ -7,9 +7,10 @@ Everything runs client-side and saves locally in the browser. No build step, no 
 ## Using the studio
 
 1. Open `index.html` (or tap **Run** in FreeMilk, or launch the Windows desktop app).
-2. Pick **Platformer** or **Space Shooter** — each starts with a complete playable sample game.
-3. **Design** — paint terrain, hazards and markers with the brush palette. Use **Art** to repaint any tile, sprite or palette colour. Use **Settings** to change the project name, in-game title and starting hearts.
-4. **Export ROM** — download the `.sfc` file or tap **Test in browser** to run it in an EmulatorJS-powered snes9x core (needs an internet connection on first launch).
+2. Tap **Test Play Game** on the home screen to jump straight into the sample cartridge in the browser emulator, or **Test Play** in the editor to test the game you are working on.
+3. Pick **Platformer** or **Space Shooter** — each starts with a complete playable sample game.
+4. **Design** — paint terrain, hazards and markers with the brush palette. Use **Art** to repaint any tile, sprite or palette colour. Use **Settings** to change the project name, in-game title and starting hearts.
+5. **Export ROM** — download the `.sfc` file or tap **Test in browser** to run it in an EmulatorJS-powered snes9x core (needs an internet connection on first launch).
 
 Saved games live in `localStorage`. Edits are saved automatically.
 
