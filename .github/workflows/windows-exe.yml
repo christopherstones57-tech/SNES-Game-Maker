@@ -95,11 +95,11 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the exe for download (dist branch)
-        shell: pwsh
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          $blob = (git hash-object -w out/SNES-Game-Maker-Windows.exe).Trim()
-          $tree = ("100644 blob $blob`tSNES-Game-Maker-Windows.exe" | git mktree).Trim()
-          $commit = (git commit-tree $tree -m "Windows desktop build").Trim()
+          blob=$(git hash-object -w out/SNES-Game-Maker-Windows.exe)
+          tree=$(printf '100644 blob %s\tSNES-Game-Maker-Windows.exe\n' "$blob" | git mktree)
+          commit=$(printf 'Windows desktop build\n' | git commit-tree "$tree")
           git push --force origin "${commit}:refs/heads/dist"
