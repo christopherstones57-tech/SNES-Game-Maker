@@ -707,6 +707,7 @@ export const GRID = {
   platformer: { cols: 64, rows: 16 },
   shmup: { cols: 16, rows: 16 },
 };
+export const MAX_STAGES = 10;
 export const TYPE_INFO = {
   platformer: {
     label: 'Platformer', icon: '🏃', tag: 'Side-scrolling action',
@@ -744,9 +745,15 @@ function putEntity(level, c, r, id) {
   level.entities[r * level.cols + c] = id;
 }
 
+export function createStarterStage(type) {
+  const level = emptyLevel(type);
+  if (type === 'platformer') buildPlatformerDemo(level);
+  else buildShmupDemo(level);
+  return level;
+}
+
 export function createProject(type, name) {
   const isPlatformer = type === 'platformer';
-  const info = TYPE_INFO[type];
   const project = {
     version: 1,
     id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -763,10 +770,8 @@ export function createProject(type, name) {
     },
     tiles: makeTiles(type),
     sprites: makeSprites(type),
-    level: emptyLevel(type),
+    levels: [createStarterStage(type)],
   };
-  if (isPlatformer) buildPlatformerDemo(project.level);
-  else buildShmupDemo(project.level);
   return project;
 }
 

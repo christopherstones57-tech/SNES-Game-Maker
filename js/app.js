@@ -1,7 +1,7 @@
 // SNES Game Maker — application shell, editors and ROM export UI.
 
 import {
-  createProject, TYPE_INFO, ENTITIES, GRID,
+  createProject, createStarterStage, TYPE_INFO, ENTITIES, GRID, MAX_STAGES,
 } from './art.js';
 import { cleanTitle } from './font.js';
 import { buildRom, analyzeProject } from './snes/rom.js';
@@ -55,6 +55,8 @@ function toast(msg) {
   toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2200);
 }
 function current() { return store.projects.find(p => p.id === currentId) || null; }
+function stageIndex(p) { return clamp(ed ? (ed.stage | 0) : 0, 0, Math.max(0, p.levels.length - 1)); }
+function activeLevel(p) { return p.levels[stageIndex(p)]; }
 function timeAgo(ts) {
   const d = Date.now() - (ts || 0);
   if (d < 60000) return 'just now';
@@ -88,6 +90,32 @@ function normalizePixels(px, fallbackPx) {
   if (px && px.length === 256) for (let i = 0; i < 256; i++) out[i] = clamp(Number(px[i]) | 0, 0, 15);
   else return fallbackPx.slice();
   return out;
+}
+function normalizeStage(rawStage, G, fallbackStage) {
+  const src = rawStage && typeof rawStage === 'object' ? rawStage : null;
+  if (src && src.cols === G.cols && src.rows === G.rows
+    && Array.isArray(src.tiles) && src.tiles.length === G.cols * G.rows
+    && Array.isArray(src.entities) && src.entities.length === G.cols * G.rows) {
+    return {
+      cols: G.cols, rows: G.rows,
+      tiles: src.tiles.map(v => clamp(v | 0, 0, 15)),
+      entities: src.entities.map(v => clamp(v | 0, 0, 9)),
+    };
+  }
+  const level = {
+    cols: G.cols, rows: G.rows,
+    tiles: fallbackStage ? fallbackStage.tiles.slice() : new Array(G.cols * G.rows).fill(0),
+    entities: fallbackStage ? fallbackStage.entities.slice() : new Array(G.cols * G.rows).fill(0),
+  };
+  if (src && Array.isArray(src.tiles) && src.cols && src.rows) {
+    // Salvage overlapping cells from an older/different sized level.
+    const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
+    for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
+      level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, 15);
+      if (Array.isArray(src.entities)) level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
+    }
+  }
+  return level;
 }
 function normalizeProject(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -128,29 +156,14 @@ function normalizeProject(raw) {
   out.settings.lives = clamp(parseInt(out.settings.lives, 10) || 3, 1, 9);
   out.settings.title = typeof out.settings.title === 'string' ? out.settings.title : base.settings.title;
   const G = GRID[type];
-  const validLevel = raw.level && raw.level.cols === G.cols && raw.level.rows === G.rows
-    && Array.isArray(raw.level.tiles) && raw.level.tiles.length === G.cols * G.rows
-    && Array.isArray(raw.level.entities) && raw.level.entities.length === G.cols * G.rows;
-  if (validLevel) {
-    out.level = {
-      cols: G.cols, rows: G.rows,
-      tiles: raw.level.tiles.map(v => clamp(v | 0, 0, 15)),
-      entities: raw.level.entities.map(v => clamp(v | 0, 0, 9)),
-    };
-  } else {
-    out.level = base.level;
-    if (raw.level) {
-      // Salvage overlapping cells from an older/different sized level.
-      const src = raw.level;
-      if (Array.isArray(src.tiles) && src.cols && src.rows) {
-        const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
-        for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
-          out.level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, 15);
-          if (Array.isArray(src.entities)) out.level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
-        }
-      }
-    }
-  }
+  const fallbackStage = base.levels[0];
+  const rawStages = Array.isArray(raw.levels) ? raw.levels : (raw.level ? [raw.level] : []);
+  const levels = rawStages
+    .filter(s => s && typeof s === 'object')
+    .slice(0, MAX_STAGES)
+    .map(s => normalizeStage(s, G, fallbackStage));
+  out.levels = levels.length ? levels : [normalizeStage(null, G, fallbackStage)];
+  delete out.level;
   if (!out.id) out.id = base.id;
   out.createdAt = Number(out.createdAt) || base.createdAt;
   out.updatedAt = Number(out.updatedAt) || Date.now();
@@ -320,6 +333,7 @@ function initEditorState(p) {
   }
   ed = {
     tab: 'design',
+    stage: 0,
     artKind: 'tiles',
     artIndex: 0,
     pixelColor: 1,
@@ -397,7 +411,23 @@ function renderDesignPanel() {
   const p = current();
   const host = $('#panelHost');
   const isPlatformer = p.type === 'platformer';
+  const si = stageIndex(p);
+  const stageCount = p.levels.length;
+  const atMax = stageCount >= MAX_STAGES;
   host.innerHTML = `<div class="tab-panel design-panel">
+    <div class="stage-bar" id="stageBar">
+      <div class="stage-pills" role="tablist" aria-label="Stages">
+        ${p.levels.map((_, i) => `<button class="stage-pill ${i === si ? 'active' : ''}" data-stage="${i}" role="tab" aria-selected="${i === si}" title="Stage ${i + 1}">${i + 1}</button>`).join('')}
+        <button class="stage-pill stage-add" id="btnAddStage" title="${atMax ? `Stage limit reached (${MAX_STAGES})` : 'Add a new stage'}" aria-label="Add a new stage" ${atMax ? 'disabled' : ''}>+</button>
+      </div>
+      <div class="stage-tools">
+        <button class="btn btn-sm" id="btnDupStage" title="Duplicate this stage" ${atMax ? 'disabled' : ''}>Duplicate</button>
+        <button class="btn btn-sm btn-icon" id="btnStageLeft" title="Move stage left" aria-label="Move stage left" ${si === 0 ? 'disabled' : ''}>←</button>
+        <button class="btn btn-sm btn-icon" id="btnStageRight" title="Move stage right" aria-label="Move stage right" ${si === stageCount - 1 ? 'disabled' : ''}>→</button>
+        <button class="btn btn-sm btn-danger" id="btnDelStage" title="Delete this stage" ${stageCount <= 1 ? 'disabled' : ''}>Delete</button>
+      </div>
+      <span class="stage-meta hint small">Stage ${si + 1} of ${stageCount} · up to ${MAX_STAGES}</span>
+    </div>
     <div class="design-toolbar">
       <button class="btn btn-sm btn-icon" id="btnUndo" title="Undo" aria-label="Undo">${ICONS.undo}</button>
       <button class="btn btn-sm btn-icon" id="btnRedo" title="Redo" aria-label="Redo">${ICONS.redo}</button>
@@ -426,6 +456,12 @@ function renderDesignPanel() {
     </div>
   </div>`;
 
+  $$('.stage-pill[data-stage]', host).forEach(btn => btn.addEventListener('click', () => selectStage(Number(btn.dataset.stage))));
+  $('#btnAddStage').addEventListener('click', addStage);
+  $('#btnDupStage').addEventListener('click', duplicateStage);
+  $('#btnStageLeft').addEventListener('click', () => moveStage(-1));
+  $('#btnStageRight').addEventListener('click', () => moveStage(1));
+  $('#btnDelStage').addEventListener('click', deleteStage);
   $('#btnUndo').addEventListener('click', undoLevel);
   $('#btnRedo').addEventListener('click', redoLevel);
   $$('.tool-mode', host).forEach(btn => btn.addEventListener('click', () => setTool(btn.dataset.tool)));
@@ -440,6 +476,60 @@ function renderDesignPanel() {
     const stage = document.getElementById('levelStage');
     if (stage) requestAnimationFrame(() => { stage.scrollTop = stage.scrollHeight; stage.scrollLeft = 0; });
   }
+}
+
+function selectStage(i) {
+  const p = current();
+  const next = clamp(i | 0, 0, p.levels.length - 1);
+  if (next === stageIndex(p)) return;
+  ed.stage = next;
+  ed.undoStack = []; ed.redoStack = [];
+  renderActivePanel();
+}
+function addStage() {
+  const p = current();
+  if (p.levels.length >= MAX_STAGES) { toast(`Maximum ${MAX_STAGES} stages per game`); return; }
+  p.levels.push(createStarterStage(p.type));
+  ed.stage = p.levels.length - 1;
+  ed.undoStack = []; ed.redoStack = [];
+  markDirty();
+  renderActivePanel();
+  toast(`Stage ${p.levels.length} added`);
+}
+function duplicateStage() {
+  const p = current();
+  if (p.levels.length >= MAX_STAGES) { toast(`Maximum ${MAX_STAGES} stages per game`); return; }
+  const src = activeLevel(p);
+  const copy = { cols: src.cols, rows: src.rows, tiles: src.tiles.slice(), entities: src.entities.slice() };
+  p.levels.splice(ed.stage + 1, 0, copy);
+  ed.stage += 1;
+  ed.undoStack = []; ed.redoStack = [];
+  markDirty();
+  renderActivePanel();
+  toast(`Duplicated to Stage ${ed.stage + 1}`);
+}
+function moveStage(dir) {
+  const p = current();
+  const j = ed.stage + dir;
+  if (j < 0 || j >= p.levels.length) return;
+  const tmp = p.levels[ed.stage];
+  p.levels[ed.stage] = p.levels[j];
+  p.levels[j] = tmp;
+  ed.stage = j;
+  ed.undoStack = []; ed.redoStack = [];
+  markDirty();
+  renderActivePanel();
+}
+function deleteStage() {
+  const p = current();
+  if (p.levels.length <= 1) { toast('A game needs at least one stage'); return; }
+  if (!confirm(`Delete Stage ${stageIndex(p) + 1}? This cannot be undone.`)) return;
+  p.levels.splice(stageIndex(p), 1);
+  ed.stage = Math.min(stageIndex(p), p.levels.length - 1);
+  ed.undoStack = []; ed.redoStack = [];
+  markDirty();
+  renderActivePanel();
+  toast('Stage deleted');
 }
 
 function updateUndoButtons() {
@@ -459,11 +549,12 @@ function adjustZoom(delta) {
 }
 function fitZoom() {
   const p = current(); const stage = document.getElementById('levelStage'); if (!stage) return;
+  const L = activeLevel(p);
   const availW = Math.max(240, stage.clientWidth - 28);
   const availH = Math.max(160, stage.clientHeight - 28);
   let z;
-  if (p.type === 'shmup') z = clamp(Math.floor(Math.min(availW / p.level.cols, availH / p.level.rows)), 10, 36);
-  else z = clamp(Math.floor(availW / p.level.cols), 12, 28);
+  if (p.type === 'shmup') z = clamp(Math.floor(Math.min(availW / L.cols, availH / L.rows)), 10, 36);
+  else z = clamp(Math.floor(availW / L.cols), 12, 28);
   ed.zoom = z;
   const zv = document.getElementById('zoomVal'); if (zv) zv.textContent = `${ed.zoom}px`;
   drawLevelCanvas();
@@ -473,7 +564,7 @@ function fitZoom() {
 function snapshotLevel(L) { return { tiles: L.tiles.slice(), entities: L.entities.slice() }; }
 function pushLevelUndo() {
   const p = current();
-  ed.undoStack.push(snapshotLevel(p.level));
+  ed.undoStack.push(snapshotLevel(activeLevel(p)));
   if (ed.undoStack.length > 30) ed.undoStack.shift();
   ed.redoStack = [];
   updateUndoButtons();
@@ -481,32 +572,35 @@ function pushLevelUndo() {
 function undoLevel() {
   const p = current();
   if (!ed.undoStack.length) return;
-  ed.redoStack.push(snapshotLevel(p.level));
+  const L = activeLevel(p);
+  ed.redoStack.push(snapshotLevel(L));
   const s = ed.undoStack.pop();
-  p.level.tiles = s.tiles.slice();
-  p.level.entities = s.entities.slice();
+  L.tiles = s.tiles.slice();
+  L.entities = s.entities.slice();
   markDirty(); drawLevelCanvas(); updateUndoButtons();
 }
 function redoLevel() {
   const p = current();
   if (!ed.redoStack.length) return;
-  ed.undoStack.push(snapshotLevel(p.level));
+  const L = activeLevel(p);
+  ed.undoStack.push(snapshotLevel(L));
   const s = ed.redoStack.pop();
-  p.level.tiles = s.tiles.slice();
-  p.level.entities = s.entities.slice();
+  L.tiles = s.tiles.slice();
+  L.entities = s.entities.slice();
   markDirty(); drawLevelCanvas(); updateUndoButtons();
 }
 
 function levelCellFromEvent(e, canvas) {
   const p = current();
+  const L = activeLevel(p);
   const r = canvas.getBoundingClientRect();
-  const col = Math.floor((e.clientX - r.left) / (r.width / p.level.cols));
-  const row = Math.floor((e.clientY - r.top) / (r.height / p.level.rows));
-  if (col < 0 || row < 0 || col >= p.level.cols || row >= p.level.rows) return null;
-  return { col, row, idx: row * p.level.cols + col };
+  const col = Math.floor((e.clientX - r.left) / (r.width / L.cols));
+  const row = Math.floor((e.clientY - r.top) / (r.height / L.rows));
+  if (col < 0 || row < 0 || col >= L.cols || row >= L.rows) return null;
+  return { col, row, idx: row * L.cols + col };
 }
 function paintLevelCell(col, row) {
-  const p = current(); const L = p.level; const i = row * L.cols + col;
+  const p = current(); const L = activeLevel(p); const i = row * L.cols + col;
   if (ed.tool === 'erase') {
     L.entities[i] = 0;
     L.tiles[i] = 0;
@@ -532,7 +626,7 @@ function bindLevelCanvas(canvas) {
     const cell = levelCellFromEvent(e, canvas);
     if (!cell) return;
     const p = current();
-    const W = p.level.cols * ed.zoom;
+    const W = activeLevel(p).cols * ed.zoom;
     const scrollable = stage && (W > stage.clientWidth - 16);
     const canDrag = e.pointerType !== 'touch' || !scrollable;
     pushLevelUndo();
@@ -564,7 +658,7 @@ function bindLevelCanvas(canvas) {
 
 function drawLevelCanvas() {
   const p = current(); const canvas = document.getElementById('levelCanvas'); if (!canvas) return;
-  const L = p.level; const z = ed.zoom;
+  const L = activeLevel(p); const z = ed.zoom;
   const W = L.cols * z, H = L.rows * z;
   if (canvas.width !== W) canvas.width = W;
   if (canvas.height !== H) canvas.height = H;
@@ -1011,7 +1105,7 @@ function renderSettingsPanel() {
         </div>
         <div class="form-card">
           <h3>Start over</h3>
-          <p class="sub">Reset the level, art and palette to this template. Your title, hearts and game name are kept.</p>
+          <p class="sub">Reset the stages, art and palette to this template. Your title, hearts and game name are kept.</p>
           <div class="row wrap">
             <button class="btn" id="btnResetTemplate">Reset design to starter</button>
             <button class="btn btn-danger" id="btnDeleteProject">Delete this game</button>
@@ -1024,6 +1118,7 @@ function renderSettingsPanel() {
           <p class="sub" style="margin-top:6px">${info.desc}</p>
           <div class="stat-list" style="margin-top:12px">
             <div class="stat-row"><span>Level grid</span><span>${isPlatformer ? '64 × 16 tiles (1024 px wide)' : '16 × 16 starfield + 16 wave rows'}</span></div>
+            <div class="stat-row"><span>Stages</span><span>${p.levels.length} of ${MAX_STAGES} · played in order</span></div>
             <div class="stat-row"><span>Screen</span><span>256 × 224 · Mode 1 · 60 Hz</span></div>
             <div class="stat-row"><span>Palette budget</span><span>16 BG colours + 16 sprite colours</span></div>
             <div class="stat-row"><span>ROM size</span><span>256 KiB LoROM</span></div>
@@ -1033,8 +1128,8 @@ function renderSettingsPanel() {
           <h3>Designer tips</h3>
           <div class="steps-list" style="margin-top:8px">
             ${isPlatformer
-              ? '<ul class="steps-list"><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li></ul>'
-              : '<ul class="steps-list"><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>'}
+              ? '<ul class="steps-list"><li>Add up to 10 stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. The game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li></ul>'
+              : '<ul class="steps-list"><li>Add up to 10 stages in the Design tab — each stage has its own starfield and enemy waves, played in order with Mission Complete between stages.</li><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>'}
           </div>
         </div>
       </div>
@@ -1062,12 +1157,13 @@ function renderSettingsPanel() {
     markDirty();
   });
   $('#btnResetTemplate').addEventListener('click', () => {
-    if (!confirm('Reset the level, pixel art and palette to the starter template?')) return;
+    if (!confirm('Reset the stages, pixel art and palette to the starter template?')) return;
     const fresh = createProject(p.type, p.name);
     p.tiles = fresh.tiles;
     p.sprites = fresh.sprites;
     p.palettes = fresh.palettes;
-    p.level = fresh.level;
+    p.levels = fresh.levels;
+    ed.stage = 0;
     ed.undoStack = []; ed.redoStack = []; ed.artUndo = []; ed.artRedo = [];
     ed.brush = { kind: 'tile', id: 1 }; ed.tool = 'paint'; ed.artIndex = 0;
     ed.exportRom = null;
@@ -1159,6 +1255,7 @@ function renderExportPanel() {
             <div class="stat-row"><span>Memory map</span><span>${b.map}</span></div>
             <div class="stat-row"><span>Region</span><span>${b.region}</span></div>
             <div class="stat-row"><span>Header title</span><span>${escapeHtml(b.title)}</span></div>
+            <div class="stat-row"><span>Stages</span><span>${p.levels.length} stage${p.levels.length === 1 ? '' : 's'} · played in order</span></div>
             <div class="stat-row"><span>Checksum</span><span class="mono">${b.checksumHex} (complement ${b.complementHex})</span></div>
             <div class="stat-row"><span>Program payload</span><span>${b.payloadBytes.toLocaleString()} / 32,704 bytes · ${b.bankFree.toLocaleString()} spare</span></div>
             <div class="stat-row"><span>Vectors</span><span class="mono">RESET ${b.resetHex} · NMI ${b.nmiHex}</span></div>

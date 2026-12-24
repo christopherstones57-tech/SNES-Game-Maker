@@ -4,6 +4,7 @@ import { assemble } from './assembler.js';
 import {
   buildBgTiles, buildSpriteTiles, buildFontTiles, buildTilemapPlatformer, buildTilemapShmup,
   buildCollision, buildPlatformerSpawns, buildShmupWaves, encodePalette, buildSpriteTileTable,
+  planStageLayout, PLATFORMER_STAGE_STRIDE, SHMUP_STAGE_STRIDE,
 } from './encode.js';
 import { buildPlatformerSource } from './platformer.js';
 import { buildShmupSource } from './shmup.js';
@@ -18,26 +19,30 @@ function centerX(text) {
 export function analyzeProject(project) {
   const warnings = [];
   const isPlatformer = project.type === 'platformer';
-  const L = project.level;
-  const count = (id) => L.entities.reduce((n, v) => n + (v === id ? 1 : 0), 0);
-  if (isPlatformer) {
-    if (count(6) === 1) { /* ok */ } else if (count(6) === 0) warnings.push('No Start marker found — the hero will spawn at the default spot near the left edge.');
-    else warnings.push('More than one Start marker found — the last one placed is used on export.');
-    if (count(5) === 0) warnings.push('No Goal flag placed — the stage cannot be cleared until you paint one.');
-    if (count(5) > 1) warnings.push('More than one Goal flag placed — every flag counts as a goal.');
-    let total = 0;
-    for (const v of L.entities) if (v) total++;
-    if (total > 31) warnings.push(`This level has ${total} entity markers; the SNES engine exports the first 31. Remove a few enemies or coins.`);
-    let platformTiles = 0;
-    for (let i = 0; i < L.tiles.length; i++) if (L.tiles[i] && project.tiles[L.tiles[i]]?.solid) platformTiles++;
-    if (platformTiles < 8) warnings.push('Very little solid ground — add terrain so the hero has something to stand on.');
-  } else {
-    const waveCount = L.entities.reduce((n, v) => n + (v ? 1 : 0), 0);
-    if (waveCount === 0) warnings.push('No enemies or power-ups placed — the mission will end after 30 seconds with no opposition.');
-    if (waveCount > 48) warnings.push(`There are ${waveCount} wave markers; the SNES engine exports the first 48.`);
-    const titleLen = cleanTitle(project.settings.title || project.name).length;
-    if (titleLen >= 21) warnings.push('The in-game title uses 21 characters — the SNES header title limit. Longer titles are shortened.');
-  }
+  const levels = project.levels && project.levels.length ? project.levels : [];
+  const multi = levels.length > 1;
+  levels.forEach((L, idx) => {
+    const pre = multi ? `Stage ${idx + 1}: ` : '';
+    const count = (id) => L.entities.reduce((n, v) => n + (v === id ? 1 : 0), 0);
+    if (isPlatformer) {
+      if (count(6) === 1) { /* ok */ } else if (count(6) === 0) warnings.push(`${pre}No Start marker found — the hero will spawn at the default spot near the left edge.`);
+      else warnings.push(`${pre}More than one Start marker found — the last one placed is used on export.`);
+      if (count(5) === 0) warnings.push(`${pre}No Goal flag placed — the stage cannot be cleared until you paint one.`);
+      if (count(5) > 1) warnings.push(`${pre}More than one Goal flag placed — every flag counts as a goal.`);
+      let total = 0;
+      for (const v of L.entities) if (v) total++;
+      if (total > 31) warnings.push(`${pre}This level has ${total} entity markers; the SNES engine exports the first 31. Remove a few enemies or coins.`);
+      let platformTiles = 0;
+      for (let i = 0; i < L.tiles.length; i++) if (L.tiles[i] && project.tiles[L.tiles[i]]?.solid) platformTiles++;
+      if (platformTiles < 8) warnings.push(`${pre}Very little solid ground — add terrain so the hero has something to stand on.`);
+    } else {
+      const waveCount = L.entities.reduce((n, v) => n + (v ? 1 : 0), 0);
+      if (waveCount === 0) warnings.push(`${pre}No enemies or power-ups placed — the mission will end after 30 seconds with no opposition.`);
+      if (waveCount > 48) warnings.push(`${pre}There are ${waveCount} wave markers; the SNES engine exports the first 48.`);
+    }
+  });
+  const titleLen = cleanTitle(project.settings.title || project.name).length;
+  if (titleLen >= 21) warnings.push('The in-game title uses 21 characters — the SNES header title limit. Longer titles are shortened.');
   const rawTitle = String(project.settings.title || project.name || '').toUpperCase().trim();
   if (rawTitle.length > 21) warnings.push('Game title is longer than 21 characters and will be shortened in the ROM header.');
   return warnings;
@@ -51,43 +56,58 @@ export function buildRom(project, { includeSource = false } = {}) {
   const displayTitle = cleanTitle(project.settings.title || project.name, 'SNES GAME');
   const winText = isPlatformer ? 'STAGE CLEAR' : 'MISSION COMPLETE';
   const overText = 'GAME OVER';
+  const endText = isPlatformer ? 'YOU WIN!' : 'ALL CLEAR!';
   const promptText = 'PRESS START';
-  const tileLen = (s) => Math.max(1, Math.min(21, s.length));
+  const stages = project.levels && project.levels.length ? project.levels : [];
 
   const messages = {
     title: textToTiles(displayTitle),
     press: textToTiles(promptText),
     win: textToTiles(winText),
     over: textToTiles(overText),
+    end: textToTiles(endText),
   };
   const centers = {
     title: centerX(displayTitle.slice(0, 21)),
     prompt: centerX(promptText),
     win: centerX(winText),
     over: centerX(overText),
+    end: centerX(endText),
   };
+
+  // Stage data lives in LoROM banks 1+ (see encode.js planStageLayout).
+  const stageStride = isPlatformer ? PLATFORMER_STAGE_STRIDE : SHMUP_STAGE_STRIDE;
+  const stageDma = planStageLayout(stages.length, stageStride);
+  const stageBlobs = stages.map((level, idx) => {
+    const pre = stages.length > 1 ? `Stage ${idx + 1}: ` : '';
+    const blob = new Uint8Array(stageStride);
+    if (isPlatformer) {
+      blob.set(buildTilemapPlatformer(level), 0);
+      blob.set(buildCollision(project, level), 0x1000);
+      const sp = buildPlatformerSpawns(project, level);
+      blob.set(sp.bytes.subarray(0, 0x100), 0x1400);
+      if (sp.truncated) warnings.push(`${pre}Some entity markers were left out because the platformer entity limit (31) was reached.`);
+    } else {
+      blob.set(buildTilemapShmup(level), 0);
+      const wv = buildShmupWaves(project, level);
+      blob.set(wv.bytes.subarray(0, 0x188), 0x0800);
+      if (wv.truncated) warnings.push(`${pre}Some wave markers were left out because the 48-enemy limit was reached.`);
+    }
+    return blob;
+  });
 
   const asset = {
     bgTiles: buildBgTiles(project.tiles),
     sprTiles: buildSpriteTiles(project.sprites),
     fontTiles: buildFontTiles(),
-    tilemap: isPlatformer ? buildTilemapPlatformer(project.level) : buildTilemapShmup(project.level),
     palBg: encodePalette(project.palettes.bg),
     palSpr: encodePalette(project.palettes.spr),
-    collision: buildCollision(project),
-    spawns: buildPlatformerSpawns(project).bytes,
-    waves: buildShmupWaves(project).bytes,
     sprTileTable: buildSpriteTileTable(),
+    stageDma,
+    stageCount: stages.length,
     messages,
     centers,
   };
-  if (isPlatformer) {
-    const sp = buildPlatformerSpawns(project);
-    if (sp.truncated) warnings.push('Some entity markers were left out because the platformer entity limit (31) was reached.');
-  } else {
-    const wv = buildShmupWaves(project);
-    if (wv.truncated) warnings.push('Some wave markers were left out because the 48-enemy limit was reached.');
-  }
 
   let source = null;
   let assembled;
@@ -109,6 +129,14 @@ export function buildRom(project, { includeSource = false } = {}) {
 
   const rom = new Uint8Array(ROM_SIZE);
   rom.set(payload, 0);
+  // Place each stage's data block in its LoROM bank (bank N = file offset N * $8000).
+  stageDma.forEach((slot, i) => {
+    const fileOff = slot.bank * 0x8000 + (slot.addr - 0x8000);
+    if (fileOff + stageBlobs[i].length > ROM_SIZE) {
+      throw new Error('Stage data does not fit in the 256 KiB ROM.');
+    }
+    rom.set(stageBlobs[i], fileOff);
+  });
   const sym = (name) => {
     const v = assembled.symbols.get(name.toLowerCase());
     if (v === undefined) throw new Error(`Missing symbol ${name}`);
@@ -128,8 +156,8 @@ export function buildRom(project, { includeSource = false } = {}) {
   rom[0x7FD9] = 0x01; // North America (NTSC)
   rom[0x7FDA] = 0x00; // license code
   rom[0x7FDB] = 0x00; // version 1.0
-  // Maker code / reserved
-  for (let i = 0; i < 0x30; i++) rom[0x7FC0 + 0x30 + i] = 0x00;
+  // Unused header bytes at $7FE0–$7FE3 (keep stage data in bank 1 untouched).
+  for (let i = 0; i < 4; i++) rom[0x7FE0 + i] = 0x00;
 
   const putVec = (addr, val) => { rom[addr] = val & 0xFF; rom[addr + 1] = (val >> 8) & 0xFF; };
   // Native vectors
@@ -176,6 +204,7 @@ export function buildRom(project, { includeSource = false } = {}) {
       complementHex: '0x' + complement.toString(16).toUpperCase().padStart(4, '0'),
       payloadBytes: payload.length,
       bankFree: 0x7FC0 - payload.length,
+      stages: stages.length,
       resetAddr, nmiAddr, irqAddr,
       resetHex: '$' + resetAddr.toString(16).toUpperCase().padStart(4, '0'),
       nmiHex: '$' + nmiAddr.toString(16).toUpperCase().padStart(4, '0'),

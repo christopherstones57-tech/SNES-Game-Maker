@@ -11,6 +11,7 @@ export function buildShmupSource(project, asset) {
 .equ BG1SC_VALUE $20
 .equ START_LIVES ${Math.max(1, Math.min(9, project.settings.lives | 0))}
 .equ STAGE_END 1792
+.equ STAGE_COUNT ${asset.stageCount}
 
 ; ---- Shmup direct page vars ----
 .equ SH_X         $50
@@ -28,11 +29,11 @@ export function buildShmupSource(project, asset) {
 .equ PROMPT_X     ${asset.centers.prompt}
 .equ WIN_X        ${asset.centers.win}
 .equ OVER_X       ${asset.centers.over}
+.equ END_X        ${asset.centers.end}
 `;
 
   const uploads = [
     uploadVramSeq('bg_tiles', 0x0000, asset.bgTiles.length),
-    uploadVramSeq('bg_tilemap', 0x2000, asset.tilemap.length),
     uploadVramSeq('spr_tiles', 0x4000, asset.sprTiles.length),
     uploadVramSeq('font_tiles', 0x5000, asset.fontTiles.length),
     uploadCgramSeq('pal_bg', 32, 0),
@@ -52,8 +53,12 @@ game_init:
   sta PAD_WARM
   sta PREV_W
   sta NEW_W
+  sta STAGE_NUM
+  lda #$000F
+  sta BRIGHT
   lda #STATE_TITLE
   sta GAME_STATE
+  jsr stage_upload
   jsr load_stage
   jsr build_oam
   rts
@@ -64,9 +69,70 @@ start_game:
   sta SCORE_B
   sta SCORE_B+2
   sta FRAME_W
+  sta STAGE_NUM
+  jsr begin_blank
+  jsr stage_upload
+  jsr load_stage
   lda #STATE_PLAY
   sta GAME_STATE
+  jsr end_blank
+  rts
+
+; Advance to the next stage, or show the final ending after the last one.
+next_stage:
+  rep #$30
+  lda STAGE_NUM
+  inc a
+  sta STAGE_NUM
+  cmp #STAGE_COUNT
+  bcc ns2_more
+  lda #STATE_END
+  sta GAME_STATE
+  rts
+ns2_more:
+  jsr begin_blank
+  jsr stage_upload
   jsr load_stage
+  lda #STATE_PLAY
+  sta GAME_STATE
+  jsr end_blank
+  rts
+
+; Upload the current stage's tilemap to VRAM and copy its wave table to WRAM.
+; Must run with the screen blanked.
+stage_upload:
+  rep #$30
+  lda STAGE_NUM
+  asl a
+  asl a
+  tax
+  sep #$20
+  lda stage_dma_tbl,x
+  sta DMA_SRC+2
+  rep #$20
+  ; BG tilemap -> VRAM $2000 (2048 bytes)
+  lda stage_dma_tbl+2,x
+  sta DMA_SRC
+  lda #$0800
+  sta DMA_LEN
+  lda #$2000
+  sta DMA_VRAM
+  jsr upload_vram
+  ; wave table -> WRAM STAGE_WORK (392 bytes)
+  rep #$30
+  lda STAGE_NUM
+  asl a
+  asl a
+  tax
+  lda stage_dma_tbl+2,x
+  clc
+  adc #$0800
+  sta DMA_SRC
+  lda #$0188
+  sta DMA_LEN
+  lda #STAGE_WORK
+  sta TMP_W0
+  jsr copy_to_wram
   rts
 
 load_stage:
@@ -271,13 +337,13 @@ shp_done:
 spawn_wave_one:
   rep #$30
   ldx WAVE_PTR
-  lda wave_table,x
+  lda STAGE_WORK,x
   and #$00FF
   bne swo_has_wave
   brl swo_done
 swo_has_wave:
   lda STAGE_SCROLL
-  cmp wave_table+4,x
+  cmp STAGE_WORK+4,x
   bcs swo_triggered
   brl swo_done
 swo_triggered:
@@ -294,11 +360,11 @@ swo_find:
   bne swo_find
   rts
 swo_free:
-  lda wave_table,x
+  lda STAGE_WORK,x
   and #$00FF
   sta TMP_FLAG
   sta ENT_BASE,y
-  lda wave_table+2,x
+  lda STAGE_WORK+2,x
   xba
   sta ENT_BASE+2,y
   lda #$0000
@@ -867,7 +933,7 @@ gu_no_inv:
   bne gu_other
   brl update_playing
 gu_other:
-  ; title / win / game over: keep the starfield drifting
+  ; title / win / game over / ending: keep the starfield drifting
   lda STAGE_SCROLL
   inc a
   sta STAGE_SCROLL
@@ -878,7 +944,13 @@ gu_other:
   lda NEW_W
   and #$9080
   beq gu_done
+  lda GAME_STATE
+  cmp #STATE_WIN
+  beq gu_next
   jsr start_game
+  rts
+gu_next:
+  jsr next_stage
 gu_done:
   rts
 
@@ -1068,6 +1140,10 @@ bo2_not_title:
   bne bo2_not_win
   brl bo2_win
 bo2_not_win:
+  cmp #STATE_END
+  bne bo2_not_end
+  brl bo2_end
+bo2_not_end:
   cmp #STATE_OVER
   bne bo2_not_over
   brl bo2_over
@@ -1122,7 +1198,31 @@ bo2_over:
   jsr draw_text
   rep #$20
   rts
+bo2_end:
+  jsr draw_hud
+  jsr draw_world_sh
+  rep #$20
+  lda #msg_end
+  sta TXT_PTR
+  lda #END_X
+  sta TXT_X
+  lda #$0044
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  lda #msg_press
+  sta TXT_PTR
+  lda #PROMPT_X
+  sta TXT_X
+  lda #$0084
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  rts
 `;
+
+  const stageDmaLines = asset.stageDma.map(s =>
+    `  .byte $${s.bank.toString(16).padStart(2, '0').toUpperCase()},$00,$${(s.addr & 0xFF).toString(16).padStart(2, '0').toUpperCase()},$${((s.addr >> 8) & 0xFF).toString(16).padStart(2, '0').toUpperCase()}`);
 
   return [
     COMMON_DEFS,
@@ -1136,15 +1236,15 @@ bo2_over:
     'pal_bg:', ...dataLines(asset.palBg),
     'pal_spr:', ...dataLines(asset.palSpr),
     'bg_tiles:', ...dataLines(asset.bgTiles),
-    'bg_tilemap:', ...dataLines(asset.tilemap),
     'spr_tiles:', ...dataLines(asset.sprTiles),
     'font_tiles:', ...dataLines(asset.fontTiles),
-    'wave_table:', ...dataLines(asset.waves),
+    'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
     'ent_spr_tbl_sh:', '  .byte $00,$01,$02,$03,$05,$04',
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
     `msg_win: .byte ${asset.messages.win.join(',')}`,
     `msg_over: .byte ${asset.messages.over.join(',')}`,
+    `msg_end: .byte ${asset.messages.end.join(',')}`,
   ].join('\n');
 }

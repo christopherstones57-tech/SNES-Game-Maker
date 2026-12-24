@@ -10,6 +10,7 @@ export function buildPlatformerSource(project, asset) {
   const defs = `
 .equ BG1SC_VALUE $21
 .equ START_LIVES ${Math.max(1, Math.min(9, project.settings.lives | 0))}
+.equ STAGE_COUNT ${asset.stageCount}
 
 ; ---- Platformer direct page vars ----
 .equ PL_X       $50
@@ -31,11 +32,11 @@ export function buildPlatformerSource(project, asset) {
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
 .equ OVER_X     ${asset.centers.over}
+.equ END_X      ${asset.centers.end}
 `;
 
   const uploads = [
     uploadVramSeq('bg_tiles', 0x0000, asset.bgTiles.length),
-    uploadVramSeq('bg_tilemap', 0x2000, asset.tilemap.length),
     uploadVramSeq('spr_tiles', 0x4000, asset.sprTiles.length),
     uploadVramSeq('font_tiles', 0x5000, asset.fontTiles.length),
     uploadCgramSeq('pal_bg', 32, 0),
@@ -55,8 +56,12 @@ game_init:
   sta PAD_WARM
   sta PREV_W
   sta NEW_W
+  sta STAGE_NUM
+  lda #$000F
+  sta BRIGHT
   lda #STATE_TITLE
   sta GAME_STATE
+  jsr stage_upload
   jsr load_level
   jsr build_oam
   rts
@@ -67,10 +72,85 @@ start_game:
   sta SCORE_B
   sta SCORE_B+2
   sta FRAME_W
-  sta PL_INV
+  sta STAGE_NUM
+  jsr begin_blank
+  jsr stage_upload
+  jsr load_level
   lda #STATE_PLAY
   sta GAME_STATE
+  jsr end_blank
+  rts
+
+; Advance to the next stage, or show the final ending after the last one.
+next_stage:
+  rep #$30
+  lda STAGE_NUM
+  inc a
+  sta STAGE_NUM
+  cmp #STAGE_COUNT
+  bcc ns_more
+  lda #STATE_END
+  sta GAME_STATE
+  rts
+ns_more:
+  jsr begin_blank
+  jsr stage_upload
   jsr load_level
+  lda #STATE_PLAY
+  sta GAME_STATE
+  jsr end_blank
+  rts
+
+; Upload the current stage's tilemap to VRAM and copy its collision map and
+; spawn table into WRAM. Must run with the screen blanked.
+stage_upload:
+  rep #$30
+  lda STAGE_NUM
+  asl a
+  asl a
+  tax
+  sep #$20
+  lda stage_dma_tbl,x
+  sta DMA_SRC+2
+  rep #$20
+  ; BG tilemap -> VRAM $2000 (4096 bytes)
+  lda stage_dma_tbl+2,x
+  sta DMA_SRC
+  lda #$1000
+  sta DMA_LEN
+  lda #$2000
+  sta DMA_VRAM
+  jsr upload_vram
+  ; collision map -> WRAM STAGE_COLL (1024 bytes)
+  rep #$30
+  lda STAGE_NUM
+  asl a
+  asl a
+  tax
+  lda stage_dma_tbl+2,x
+  clc
+  adc #$1000
+  sta DMA_SRC
+  lda #$0400
+  sta DMA_LEN
+  lda #STAGE_COLL
+  sta TMP_W0
+  jsr copy_to_wram
+  ; spawn table -> WRAM STAGE_WORK (256 bytes)
+  rep #$30
+  lda STAGE_NUM
+  asl a
+  asl a
+  tax
+  lda stage_dma_tbl+2,x
+  clc
+  adc #$1400
+  sta DMA_SRC
+  lda #$0100
+  sta DMA_LEN
+  lda #STAGE_WORK
+  sta TMP_W0
+  jsr copy_to_wram
   rts
 
 ; Load entities and reset the player at the Start marker.
@@ -97,14 +177,14 @@ pl_zero_loop:
   ldy #$0000
   ldx #$0000
 pl_spawn_loop:
-  lda spawn_table,y
+  lda STAGE_WORK,y
   and #$00FF
   beq pl_spawn_done
   cmp #$0006
   beq pl_spawn_start
   ; store active entity record
   sta ENT_BASE,x
-  lda spawn_table+2,y
+  lda STAGE_WORK+2,y
   asl a
   asl a
   asl a
@@ -112,7 +192,7 @@ pl_spawn_loop:
   asl a
   asl a
   sta ENT_BASE+2,x
-  lda spawn_table+4,y
+  lda STAGE_WORK+4,y
   asl a
   asl a
   asl a
@@ -145,7 +225,7 @@ pl_store_vx:
   tax
   bra pl_spawn_next
 pl_spawn_start:
-  lda spawn_table+2,y
+  lda STAGE_WORK+2,y
   asl a
   asl a
   asl a
@@ -153,7 +233,7 @@ pl_spawn_start:
   asl a
   asl a
   sta START_X
-  lda spawn_table+4,y
+  lda STAGE_WORK+4,y
   asl a
   asl a
   asl a
@@ -204,7 +284,7 @@ get_collision:
   adc TMP_COL
   tax
   sep #$20
-  lda level_collision,x
+  lda STAGE_COLL,x
   rep #$20
   and #$00FF
   rts
@@ -898,7 +978,9 @@ gu_no_inv:
 gu_other:
   cmp #STATE_TITLE
   beq gu_title
-  ; win / game over: wait for Start, A or B
+  cmp #STATE_WIN
+  beq gu_win
+  ; game over / final ending: wait for Start, A or B, then restart from stage 1
   lda NEW_W
   and #$9080
   beq gu_done
@@ -909,6 +991,12 @@ gu_title:
   and #$9080
   beq gu_done
   jsr start_game
+  rts
+gu_win:
+  lda NEW_W
+  and #$9080
+  beq gu_done
+  jsr next_stage
 gu_done:
   rts
 
@@ -1111,6 +1199,10 @@ bo_not_title:
   bne bo_not_win
   brl bo_win
 bo_not_win:
+  cmp #STATE_END
+  bne bo_not_end
+  brl bo_end
+bo_not_end:
   cmp #STATE_OVER
   bne bo_not_over
   brl bo_over
@@ -1180,7 +1272,31 @@ bo_over:
   jsr draw_text
   rep #$20
   rts
+bo_end:
+  jsr draw_hud
+  jsr draw_world
+  rep #$20
+  lda #msg_end
+  sta TXT_PTR
+  lda #END_X
+  sta TXT_X
+  lda #$0044
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  lda #msg_press
+  sta TXT_PTR
+  lda #PROMPT_X
+  sta TXT_X
+  lda #$0084
+  sta TXT_Y
+  jsr draw_text
+  rep #$20
+  rts
 `;
+
+  const stageDmaLines = asset.stageDma.map(s =>
+    `  .byte $${s.bank.toString(16).padStart(2, '0').toUpperCase()},$00,$${(s.addr & 0xFF).toString(16).padStart(2, '0').toUpperCase()},$${((s.addr >> 8) & 0xFF).toString(16).padStart(2, '0').toUpperCase()}`);
 
   const fullCode = code + code2;
 
@@ -1197,17 +1313,16 @@ bo_over:
     'pal_bg:', ...dataLines(asset.palBg),
     'pal_spr:', ...dataLines(asset.palSpr),
     'bg_tiles:', ...dataLines(asset.bgTiles),
-    'bg_tilemap:', ...dataLines(asset.tilemap),
     'spr_tiles:', ...dataLines(asset.sprTiles),
     'font_tiles:', ...dataLines(asset.fontTiles),
-    'level_collision:', ...dataLines(asset.collision),
-    'spawn_table:', ...dataLines(asset.spawns),
+    'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
     'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03',
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
     `msg_win: .byte ${asset.messages.win.join(',')}`,
     `msg_over: .byte ${asset.messages.over.join(',')}`,
+    `msg_end: .byte ${asset.messages.end.join(',')}`,
   ].join('\n');
 
   return src;

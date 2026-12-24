@@ -9,7 +9,7 @@ Everything runs client-side and saves locally in the browser. No build step, no 
 1. Open `index.html` (or tap **Run** in FreeMilk, or launch the Windows desktop app).
 2. Tap **Test Play Game** on the home screen to jump straight into the sample cartridge in the browser emulator, or **Test Play** in the editor to test the game you are working on.
 3. Pick **Platformer** or **Space Shooter** — each starts with a complete playable sample game.
-4. **Design** — paint terrain, hazards and markers with the brush palette. Use **Art** to repaint any tile, sprite or palette colour. Use **Settings** to change the project name, in-game title and starting hearts.
+4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 10), duplicate, reorder and delete stages and to switch between them. Use **Art** to repaint any tile, sprite or palette colour. Use **Settings** to change the project name, in-game title and starting hearts.
 5. **Export ROM** — download the `.sfc` file or tap **Test in browser** to run it in an EmulatorJS-powered snes9x core (needs an internet connection on first launch).
 
 Saved games live in `localStorage`. Edits are saved automatically.
@@ -38,7 +38,8 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - **Header:** 21-character title, fixed ROM-size/region fields, valid checksum and complement at `$7FDC–$7FDF` (sum of all bytes = `$FFFF`).
 - **Vectors:** RESET `$8000`, NMI and IRQ handlers in bank 0.
 - **Display:** 256×224, 60 Hz, BG Mode 1 with 16×16 background tiles (4bpp, 16 colours), 4bpp 16×16 OAM sprites and an 8×8 font for the HUD/messages.
-- **Engine:** A custom 65816 program assembled at export time by the built-in two-pass assembler (`js/snes/assembler.js`). It handles PPU/DMA uploads, VBlank NMI, manual controller polling, fixed-point physics, tile collision, enemies, collisions, scoring (BCD), HUD sprites and title/win/game-over screens.
+- **Engine:** A custom 65816 program assembled at export time by the built-in two-pass assembler (`js/snes/assembler.js`). It handles PPU/DMA uploads, VBlank NMI, manual controller polling, fixed-point physics, tile collision, enemies, collisions, scoring (BCD), HUD sprites and title/win/ending/game-over screens.
+- **Stages:** Each project can hold **up to 10 full stages**. Every stage's tilemap, collision map and spawn/wave table are packed into LoROM banks 1+ and streamed in when the stage loads, so bank 0 stays free for the engine.
 
 ### Platformer engine
 
@@ -48,6 +49,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - Coins (+10), hearts (+1 heart), hazards (spikes/lava) and a Goal Flag (+1000, clears the stage).
 - Up to 31 markers (Start, Goal, enemies, collectibles), 32 active entity slots.
 - Tile properties: **Solid** blocks movement, **Hazard** costs a heart.
+- Stage Clear shows the score, then Start/A/B loads the next stage carrying score; after the last stage a **YOU WIN!** ending plays.
 
 ### Shoot 'em up engine
 
@@ -56,11 +58,12 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - Wave markers are placed on a 16×16 grid: columns choose horizontal position, rows choose the moment (96 px ≈ 1.6 s per row). Up to 48 wave records + 32 active enemies.
 - Enemies: Scout (straight, 100 pts), Weaver (zig-zags and bounces, 150 pts), Tank (5 HP, fires aimed shots, 300 pts), Asteroid (3 HP, 50 pts), Power-Up (collect for +1 heart and 500 pts).
 - Enemy bullets (16 slots), invulnerability frames, hit feedback, HUD score/hearts, Game Over and Mission Complete screens (+5000).
+- Mission Complete loads the next stage with its own starfield and waves, carrying score; after the final stage an **ALL CLEAR!** ending plays.
 
 ## Current limits
 
 - Audio is silent — there is no SPC700 music/SFX driver yet.
-- One level/stage per project; fixed grid sizes (no scrolling level editor beyond the 1024 px platformer width or the 16×16 shmup pattern).
+- Up to 10 stages per project; fixed grid sizes (no scrolling level editor beyond the 1024 px platformer width or the 16×16 shmup pattern).
 - One shared 16-colour background palette and one shared 16-colour sprite palette per project.
 - In-browser play loads EmulatorJS from its CDN, so it needs a connection the first time; downloaded `.sfc` files work offline in any SNES emulator.
 - No project import/export or cloud sync yet (projects stay in this browser).

@@ -90,7 +90,7 @@ export function drawPreview(canvas, project, opts = {}) {
 }
 
 function drawPlatformerPreview(ctx, project, tiles, sprites) {
-  const L = project.level;
+  const L = project.levels[0];
   let startCol = 2, startRow = 12;
   for (let r = 0; r < L.rows; r++) for (let c = 0; c < L.cols; c++) {
     if (L.entities[r * L.cols + c] === 6) { startCol = c; startRow = r; }
@@ -133,7 +133,7 @@ function drawPlatformerPreview(ctx, project, tiles, sprites) {
 }
 
 function drawShmupPreview(ctx, project, tiles, sprites) {
-  const L = project.level;
+  const L = project.levels[0];
   const offset = 26;
   for (let row = -2; row < 11; row++) {
     for (let col = 0; col < 16; col++) {

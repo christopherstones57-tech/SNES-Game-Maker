@@ -154,11 +154,12 @@ export function buildTilemapShmup(level) {
   return out;
 }
 
-export function buildCollision(project) {
+export function buildCollision(project, level) {
+  const L = level || project.levels[0];
   const out = new Uint8Array(64 * 16);
   for (let r = 0; r < 16; r++) {
     for (let c = 0; c < 64; c++) {
-      const t = project.level.tiles[r * 64 + c] | 0;
+      const t = L.tiles[r * 64 + c] | 0;
       const def = project.tiles[t] || {};
       out[r * 64 + c] = (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
     }
@@ -167,9 +168,9 @@ export function buildCollision(project) {
 }
 
 // Spawn table records are 8 bytes: type(2), x(2), y(2), extra(2); type 0 ends it.
-export function buildPlatformerSpawns(project) {
+export function buildPlatformerSpawns(project, level) {
   const recs = [];
-  const L = project.level;
+  const L = level || project.levels[0];
   for (let r = 0; r < 16; r++) {
     for (let c = 0; c < 64; c++) {
       const type = L.entities[r * 64 + c] | 0;
@@ -191,11 +192,12 @@ export function buildPlatformerSpawns(project) {
 }
 
 // Shmup wave records: type(2), x(2), trigger distance(2), extra(2); type 0 ends it.
-export function buildShmupWaves(project) {
+export function buildShmupWaves(project, level) {
   const recs = [];
+  const L = level || project.levels[0];
   for (let r = 0; r < 16; r++) {
     for (let c = 0; c < 16; c++) {
-      const type = project.level.entities[r * 16 + c] | 0;
+      const type = L.entities[r * 16 + c] | 0;
       if (!type) continue;
       const x = Math.max(0, Math.min(240, c * 16));
       recs.push({ type, x, dist: r * 96, row: r, col: c });
@@ -209,6 +211,20 @@ export function buildShmupWaves(project) {
   }
   out.push(0, 0, 0, 0, 0, 0, 0, 0); // at least one terminator record
   return { bytes: Uint8Array.from(out), count: Math.min(recs.length, MAX), truncated: recs.length > MAX, order: recs.slice(0, MAX) };
+}
+
+// Per-stage ROM layouts: tilemap + collision/spawn (or wave) data live in banks
+// 1 and up so a project can hold up to 10 full stages.
+export const PLATFORMER_STAGE_STRIDE = 0x1500; // tilemap $1000 + collision $0400 + spawns $0100
+export const SHMUP_STAGE_STRIDE = 0x0988;      // tilemap $0800 + waves $0188
+
+export function planStageLayout(count, stride) {
+  const perBank = Math.floor(0x8000 / stride);
+  const slots = [];
+  for (let k = 0; k < count; k++) {
+    slots.push({ bank: 1 + Math.floor(k / perBank), addr: 0x8000 + (k % perBank) * stride });
+  }
+  return slots;
 }
 
 export function encodePalette(hexColors) {

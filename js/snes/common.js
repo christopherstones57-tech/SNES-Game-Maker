@@ -41,6 +41,8 @@ export const COMMON_DEFS = `
 .equ TMP_FLAG   $4A
 .equ TMP_W4     $4C
 .equ PAD_WARM   $4E
+.equ STAGE_NUM  $6E
+.equ BRIGHT     $70
 
 ; ---- WRAM buffers ----
 .equ OAM_BUF    $0200
@@ -48,6 +50,8 @@ export const COMMON_DEFS = `
 .equ ENT_BASE   $0500
 .equ PB_BASE    $0700
 .equ EB_BASE    $0740
+.equ STAGE_WORK $0900
+.equ STAGE_COLL $0B00
 
 ; ---- Controller bits ----
 .equ PAD_B      $8000
@@ -70,6 +74,7 @@ export const COMMON_DEFS = `
 .equ STATE_WIN    1
 .equ STATE_OVER   2
 .equ STATE_TITLE  3
+.equ STATE_END    4
 `;
 
 export function uploadVramSeq(label, vramWord, byteLen) {
@@ -219,6 +224,39 @@ upload_cgram:
   jsr do_dma
   rts
 
+; Force-blank the screen while stage data is copied into VRAM/WRAM.
+begin_blank:
+  sep #$20
+  lda #$80
+  sta $2100
+  sta BRIGHT
+  rep #$20
+  rts
+
+; Release the forced blank; the next NMI turns the display back on.
+end_blank:
+  sep #$20
+  lda #$0F
+  sta BRIGHT
+  rep #$20
+  rts
+
+; copy_to_wram: copies DMA_LEN bytes from DMA_SRC (24-bit ROM) to WRAM at TMP_W0.
+copy_to_wram:
+  sep #$20
+  lda TMP_W0
+  sta $2181
+  lda TMP_W0+1
+  sta $2182
+  lda #$00
+  sta $2183
+  lda #$00
+  sta DMA_MODE
+  lda #$80
+  sta DMA_DST
+  jsr do_dma
+  rts
+
 ; ---------------------------------------------------------------------------
 ; NMI: upload OAM + scroll, turn the screen on. Game logic runs after this.
 ; ---------------------------------------------------------------------------
@@ -285,7 +323,7 @@ nmi_upload:
   sta $210E
   lda SCROLL_Y+1
   sta $210E
-  lda #$0F
+  lda BRIGHT
   sta $2100
   rts
 

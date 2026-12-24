@@ -223,6 +223,20 @@ button { cursor: pointer; touch-action: manipulation; }
 .tab-panel { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
 .tab-panel.design-panel { overflow: hidden; display: flex; flex-direction: column; }
 
+/* Stage bar */
+.stage-bar { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: rgba(16, 19, 42, .55); flex: 0 0 auto; }
+.stage-pills { display: flex; align-items: center; gap: 4px; overflow-x: auto; max-width: 100%; scrollbar-width: none; flex: 1 1 auto; min-width: 0; }
+.stage-pills::-webkit-scrollbar { display: none; }
+.stage-pill { min-width: 32px; height: 32px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--line); background: #0d1024; color: var(--muted); font-weight: 800; font-size: 13px; flex: 0 0 auto; }
+.stage-pill:hover { color: var(--text); border-color: var(--line-strong); }
+.stage-pill.active { color: #fff; background: linear-gradient(180deg, rgba(124, 92, 255, .5), rgba(124, 92, 255, .25)); border-color: rgba(144, 120, 255, .65); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+.stage-pill.stage-add { border-style: dashed; border-color: rgba(255, 207, 92, .5); color: var(--gold); font-size: 17px; }
+.stage-pill:disabled { opacity: .35; pointer-events: none; }
+.stage-tools { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.stage-tools .btn { min-height: 32px; padding: 4px 9px; font-size: 12.5px; }
+.stage-tools .btn-icon { width: 32px; padding: 0; }
+.stage-meta { flex: 0 0 auto; color: var(--dim); white-space: nowrap; }
+
 /* Design tab */
 .design-toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); flex: 0 0 auto; overflow-x: auto; scrollbar-width: none; background: rgba(16, 19, 42, .65); }
 .design-toolbar::-webkit-scrollbar { display: none; }
@@ -391,6 +405,10 @@ button { cursor: pointer; touch-action: manipulation; }
   .topbar-play { padding: 6px 9px; min-height: 36px; }
   .tabs { padding: 6px 8px; }
   .tab-btn { padding: 8px 11px; font-size: 13px; }
+  .stage-bar { padding: 6px 8px; gap: 6px; }
+  .stage-meta { display: none; }
+  .stage-tools .btn { padding: 4px 7px; font-size: 12px; }
+  .stage-tools .btn-icon { width: 30px; }
   .panel-scroll { padding: 12px; }
   .form-grid { grid-template-columns: 1fr; }
   .form-grid .full { grid-column: auto; }
