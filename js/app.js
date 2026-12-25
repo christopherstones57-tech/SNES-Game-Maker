@@ -934,7 +934,7 @@ function renderBrushPanel() {
     <div class="legend-list">
       <div><span class="legend-dot" style="background:var(--green)"></span>Solid tile — blocks movement</div>
       <div><span class="legend-dot" style="background:var(--gold)"></span>Hazard tile — costs a heart</div>
-      <div><span class="legend-dot" style="background:var(--violet-2)"></span>Only ${p.type === 'shmup' ? '48 enemy' : '31 entity'} markers fit in a ROM</div>
+      <div><span class="legend-dot" style="background:var(--violet-2)"></span>Only ${p.type === 'shmup' ? '48 enemy' : '63 entity'} markers fit in a ROM</div>
     </div>`;
 
   // Paint tiny previews.

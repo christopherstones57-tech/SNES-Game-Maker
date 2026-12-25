@@ -249,13 +249,13 @@ export function buildPlatformerSpawns(project, level) {
   const out = [];
   let count = 0;
   for (const rec of recs) {
-    // Keep enough room for a trailing terminator; allow 31 active entities total.
-    if (count >= 31) break;
+    // Keep enough room for a trailing terminator; allow 63 entity markers total.
+    if (count >= 63) break;
     out.push(rec.type & 0xFF, 0, rec.x & 0xFF, (rec.x >> 8) & 0xFF, rec.y & 0xFF, (rec.y >> 8) & 0xFF, rec.extra & 0xFF, (rec.extra >> 8) & 0xFF);
     count++;
   }
   out.push(0, 0, 0, 0, 0, 0, 0, 0);
-  return { bytes: Uint8Array.from(out), count, truncated: recs.length > 31, order: recs.slice(0, 31) };
+  return { bytes: Uint8Array.from(out), count, truncated: recs.length > 63, order: recs.slice(0, 63) };
 }
 
 // Moving-cloud positions: 16 records of x(2), y(2) in pixels; x = $FFFF ends the list.
@@ -300,10 +300,10 @@ export function buildShmupWaves(project, level) {
 
 // Per-stage ROM layouts: tilemap + collision/spawn/cloud data live in banks 1
 // and up. A 1 MiB (8 Mbit) LoROM has 31 stage banks, enough for 90+ stages.
-export const PLATFORMER_STAGE_STRIDE = 0x2940; // tilemap $1400 + collision $1400 + spawns $0100 + clouds $0040
+export const PLATFORMER_STAGE_STRIDE = 0x2A40; // tilemap $1400 + collision $1400 + spawns $0200 + clouds $0040
 export const PLATFORMER_OFF_COLLISION = 0x1400;
 export const PLATFORMER_OFF_SPAWNS = 0x2800;
-export const PLATFORMER_OFF_CLOUDS = 0x2900;
+export const PLATFORMER_OFF_CLOUDS = 0x2A00;
 export const SHMUP_STAGE_STRIDE = 0x0988;      // tilemap $0800 + waves $0188
 
 export function planStageLayout(count, stride) {

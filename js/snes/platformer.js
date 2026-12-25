@@ -40,9 +40,9 @@ export function buildPlatformerSource(project, asset) {
 .equ STREAM_FIRST $7E
 .equ STREAM_COL $80
 .equ STREAM_TMP $82
-.equ PROJ_BASE  $07C0
-.equ COL_BUF    $0840
-.equ POP_BASE   $0850
+.equ PROJ_BASE  $0100
+.equ COL_BUF    $0180
+.equ POP_BASE   $0190
 .equ REBUILD_BUF $0900
 .equ CLOUD_BUF  $1F00
 .equ REBUILD_PHASE $84
@@ -159,7 +159,7 @@ stage_upload:
   lda #STAGE_COLL
   sta TMP_W0
   jsr copy_to_wram
-  ; spawn table (256 bytes) -> WRAM STAGE_WORK
+  ; spawn table (512 bytes) -> WRAM STAGE_WORK
   lda STAGE_PTR
   clc
   adc #$2800
@@ -168,7 +168,7 @@ stage_upload:
   lda STAGE_BANK
   sta DMA_SRC+2
   rep #$20
-  lda #$0100
+  lda #$0200
   sta DMA_LEN
   lda #STAGE_WORK
   sta TMP_W0
@@ -176,7 +176,7 @@ stage_upload:
   ; moving-cloud table (64 bytes) -> WRAM CLOUD_BUF
   lda STAGE_PTR
   clc
-  adc #$2900
+  adc #$2A00
   sta DMA_SRC
   sep #$20
   lda STAGE_BANK
@@ -619,7 +619,7 @@ pl_zero_loop:
   sta ENT_BASE,x
   inx
   inx
-  cpx #$0200
+  cpx #$0400
   bne pl_zero_loop
   ; clear turret projectiles (16 slots x 8 bytes)
   lda #$0000
@@ -880,7 +880,7 @@ ump_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
+  cpx #$0400
   bne ump_loop
   rts
 
@@ -1065,7 +1065,7 @@ cpl_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
+  cpx #$0400
   bne cpl_loop
   lda #$0000
   rts
@@ -1736,7 +1736,7 @@ uoe_cp_clear_next:
   clc
   adc #$0010
   tay
-  cpy #$0200
+  cpy #$0400
   bne uoe_cp_clear
   ldx ENT_OFF
   lda #$0001
@@ -2011,7 +2011,7 @@ ue_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
+  cpx #$0400
   bne ue_loop
   rts
 
@@ -2295,7 +2295,7 @@ dw_ent_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
+  cpx #$0400
   bne dw_ent_loop
   ; turret projectiles (8x8 font tile 51)
   ldx #$0000
