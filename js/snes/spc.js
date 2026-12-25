@@ -2,7 +2,7 @@
 // per-frame effect scripts and looping chiptune tracks that the 65816 engine
 // uploads at boot and triggers through the APU I/O ports.
 
-export const SFX = { JUMP: 1, STOMP: 2, COIN: 3, SHOT: 4, HIT: 5, CLEAR: 6 };
+export const SFX = { JUMP: 1, STOMP: 2, COIN: 3, SHOT: 4, HIT: 5, CLEAR: 6, DEATH: 7 };
 
 const ORIGIN = 0x0200;
 const CODE_LIMIT = 0x0600;
@@ -10,10 +10,11 @@ const DIR_ADDR = 0x0600;      // sample directory page (DSP DIR = $06)
 const WAVE_SQUARE = 0x0610;
 const WAVE_PULSE = 0x0619;
 const SRC_TBL = 0x0630;
-const KON_TBL = 0x0636;
-const PTR_LO_TBL = 0x063C;
-const PTR_HI_TBL = 0x0642;
-const SCRIPT_BASE = 0x0650;
+const KON_TBL = 0x0637;
+const PTR_LO_TBL = 0x063E;
+const PTR_HI_TBL = 0x0645;
+const VOICE_TBL = 0x064C;
+const SCRIPT_BASE = 0x0660;
 const SCRIPT_LIMIT = 0x0800;
 const FREQ_TBL = 0x0800;      // byte offset 2 + n*2 holds note n's pitch
 const TRACK_BASE = 0x0880;    // tempo, row count, then interleaved lead/bass rows
@@ -331,7 +332,7 @@ main_loop:
   and a, #$7F
   beq no_cmd
   dec a
-  cmp a, #6
+  cmp a, #7
   bcs no_cmd
   mov x, a
   call trigger
@@ -357,11 +358,19 @@ no_mcmd:
   call tick
   bra main_loop
 
-; X = effect / voice index 0..5
+; X = effect index 0..6. Each effect keeps its own script; VOICE_TBL maps it
+; onto one of the six effect voices, so the death jingle (7) shares voice 5
+; with the stage-clear fanfare, which never plays at the same time.
 trigger:
+  mov a, x
+  mov $0A, a
+  mov a, ${hex4(VOICE_TBL)}+x
+  mov $0B, a
+  mov x, a
   mov a, x
   xcn a
   mov $03, a
+  mov x, $0A
   mov a, ${hex4(SRC_TBL)}+x
   mov y, a
   mov a, $03
@@ -378,12 +387,19 @@ trigger:
   or a, #$03
   movw $F2, ya
   mov a, ${hex4(PTR_LO_TBL)}+x
-  mov $10+x, a
+  mov $0C, a
   mov a, ${hex4(PTR_HI_TBL)}+x
+  mov $0D, a
+  mov a, ${hex4(KON_TBL)}+x
+  mov $0E, a
+  mov x, $0B
+  mov a, $0C
+  mov $10+x, a
+  mov a, $0D
   mov $16+x, a
   mov a, #1
   mov $1C+x, a
-  mov a, ${hex4(KON_TBL)}+x
+  mov a, $0E
   or a, $02
   mov $02, a
   ret
@@ -670,7 +686,12 @@ function makeScripts() {
     for (let i = 0; i < n; i++) clear.push([f, g]);
   }
   for (let i = 0; i < 12; i++) clear.push([1047, 96 * Math.pow(0.82, i)]);
-  return [jump, stomp, coin, shot, hit, clear].map(toBytes);
+  // Death jingle: a tumbling chromatic fall that lands on a low note.
+  const death = [];
+  for (const [f, n, g] of [[880, 3, 86], [831, 3, 82], [784, 3, 80], [740, 3, 78], [698, 4, 76], [659, 4, 74], [622, 4, 70], [587, 5, 66], [523, 6, 62], [392, 8, 54], [262, 10, 44]]) {
+    for (let i = 0; i < n; i++) death.push([f, g * Math.pow(0.9, i)]);
+  }
+  return [jump, stomp, coin, shot, hit, clear, death].map(toBytes);
 }
 
 const TRACK_DEFS = {
@@ -802,10 +823,11 @@ export function buildSpcBlob({ musicTrack = null, chiptune = null } = {}) {
   put(WAVE_PULSE, brrLoop(MUSIC_SAMPLES.lead));
 
   // Per-voice tables, indexed by effect id - 1.
-  put(SRC_TBL, Uint8Array.from([0, 0, 1, 1, 0, 0]));
-  put(KON_TBL, Uint8Array.from([0x01, 0x02, 0x04, 0x08, 0x10, 0x20]));
+  put(SRC_TBL, Uint8Array.from([0, 0, 1, 1, 0, 0, 0]));
+  put(KON_TBL, Uint8Array.from([0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x20]));
   put(PTR_LO_TBL, Uint8Array.from(scriptAddrs.map(a => a & 0xFF)));
   put(PTR_HI_TBL, Uint8Array.from(scriptAddrs.map(a => (a >> 8) & 0xFF)));
+  put(VOICE_TBL, Uint8Array.from([0, 1, 2, 3, 4, 5, 5]));
   scripts.forEach((bytes, i) => put(scriptAddrs[i], Uint8Array.from(bytes)));
   if (trackBytes) {
     put(FREQ_TBL, buildFreqTable());

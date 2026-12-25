@@ -80,6 +80,8 @@ export function buildPlatformerSource(project, asset) {
 .equ SPIKE_UP   $9E
 .equ SPIKE_TMR  $A0
 .equ SPIKE_PENDING $A2
+.equ DEATH_TMR  $A4
+.equ DEATH_FRAMES 100
 .equ SPIKE_DOWN_TIME 90
 .equ SPIKE_UP_TIME 90
 .equ TITLE_X    ${asset.centers.title}
@@ -1477,15 +1479,53 @@ hurt_player:
   lda HEALTH
   dec a
   sta HEALTH
-  bne hp_respawn
-  lda #STATE_OVER
+  ; Start the death sequence: freeze gameplay, pop the hero upward and play
+  ; the death jingle. update_dying finishes with a respawn or GAME OVER.
+  lda #STATE_DEAD
   sta GAME_STATE
-  jsr music_fade
+  lda #DEATH_FRAMES
+  sta DEATH_TMR
+  lda #$FFC0            ; -8 px/frame hop before gravity takes over
+  sta PL_VY
+  lda PL_Y
+  cmp #$0700            ; already below the screen (pit fall): just keep falling
+  bcc hp_hop_ok
+  lda #$0080
+  sta PL_VY
+hp_hop_ok:
   lda #$0000
   sta PL_VX
-  sta PL_VY
+  sta PL_INV
+  sta PL_ANIM_FRM
+  sta PL_ANIM_TMR
+  lda #SFX_DEATH
+  jsr sfx_play
+  jsr music_fade
+hp_done:
   rts
-hp_respawn:
+
+; Death sequence frame update: the hero tumbles up and off the screen while
+; DEATH_TMR counts down, then respawns at the last checkpoint or shows GAME OVER.
+update_dying:
+  rep #$30
+  lda PL_VY
+  clc
+  adc #$0002
+  sta PL_VY
+  lda PL_Y
+  clc
+  adc PL_VY
+  sta PL_Y
+  lda DEATH_TMR
+  dec a
+  sta DEATH_TMR
+  bne ud_done
+  lda HEALTH
+  bne ud_respawn
+  lda #STATE_OVER
+  sta GAME_STATE
+  rts
+ud_respawn:
   lda #$005A
   sta PL_INV
   lda RESP_X
@@ -1496,9 +1536,14 @@ hp_respawn:
   sta PL_VX
   sta PL_VY
   sta PL_GROUND
+  sta PL_ANIM_FRM
+  sta PL_ANIM_TMR
+  lda #STATE_PLAY
+  sta GAME_STATE
   jsr update_camera
   jsr rebuild_begin
-hp_done:
+  jsr music_play
+ud_done:
   rts
 
 ; ---------------------------------------------------------------------------
@@ -2526,12 +2571,17 @@ gu_other:
   beq gu_title
   cmp #STATE_WIN
   beq gu_win
+  cmp #STATE_DEAD
+  beq gu_dead
   ; game over / final ending: wait for Start, A or B, then restart from stage 1
   lda NEW_W
   and #$9080
   beq gu_done
   jsr start_game
   jsr music_play
+  rts
+gu_dead:
+  jsr update_dying
   rts
 gu_title:
   lda NEW_W
@@ -2740,6 +2790,7 @@ up_done:
 ; ---------------------------------------------------------------------------
 ; OAM construction
 ; ---------------------------------------------------------------------------
+; When dying the hero still draws (PL_INV is cleared); STATE_OVER hides him.
 draw_world:
   rep #$30
   lda GAME_STATE

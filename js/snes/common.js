@@ -80,6 +80,7 @@ export const COMMON_DEFS = `
 .equ STATE_OVER   2
 .equ STATE_TITLE  3
 .equ STATE_END    4
+.equ STATE_DEAD   5
 
 ; ---- Sound effect ids (APU command bytes) ----
 .equ SFX_JUMP   1
@@ -88,6 +89,7 @@ export const COMMON_DEFS = `
 .equ SFX_SHOT   4
 .equ SFX_HIT    5
 .equ SFX_CLEAR  6
+.equ SFX_DEATH  7
 
 ; ---- Music commands (APU port 3, $2143) ----
 .equ MUSIC_CMD_START 1
@@ -645,7 +647,7 @@ music_fade:
 `;
   }
   const sfxPlay = sfxEnabled ? `
-; A16 = effect id (1..6). Toggles bit 7 so repeats are always seen as new.
+; A16 = effect id (1..7). Toggles bit 7 so repeats are always seen as new.
 sfx_play:
   sep #$20
   sta TMP_W0
