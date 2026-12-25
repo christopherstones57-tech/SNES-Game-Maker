@@ -128,7 +128,7 @@ function getMarkerProps(L, idx, key) {
 }
 function normalizeStage(rawStage, G, fallbackStage, type) {
   const maxTile = type === 'platformer' ? 63 : 15;
-  const maxEnt = type === 'platformer' ? 11 : 6;
+  const maxEnt = type === 'platformer' ? 13 : 6;
   const src = rawStage && typeof rawStage === 'object' ? rawStage : null;
   let level;
   let propSource = null;
@@ -907,6 +907,8 @@ const ENTITY_HINTS = {
   turret: 'Stationary cannon that fires slow projectiles. Select it to edit facing and fire rate in the inspector.',
   checkpoint: 'Touch to light it up and set your respawn point for this stage. Only the most recently reached checkpoint stays active.',
   blaster: 'Collect to arm the hero’s blaster for the rest of the stage. Press Y on the pad to fire at enemies and turrets.',
+  bouncer: 'Bounces up and down in place. Stomp it from above (+200).',
+  flyer: 'Flies around its marker in a looping diagonal path, ignoring walls. Stomp it from above (+150).',
   scout: 'Flies straight down. One hit, 100 points.',
   weaver: 'Zig-zags across the lane. One hit, 150 points.',
   tank: 'Armoured gunship. Five hits, fires aimed shots, 300 points.',
@@ -1063,7 +1065,7 @@ function renderBrushPanel() {
 // Art tab — pixel editor
 // ---------------------------------------------------------------------------
 const SPRITE_ROLES = {
-  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.', 'Drifting cloud drawn for Moving Cloud tiles.', 'Hero run animation frame 1 of 3 — played while running on the ground.', 'Hero run animation frame 2 of 3.', 'Hero run animation frame 3 of 3.', 'Checkpoint flag before the hero reaches it.', 'Checkpoint flag lit after the hero reaches it — the respawn point.', 'Blaster power-up — collect it to let the hero fire bullets with Y.'],
+  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.', 'Drifting cloud drawn for Moving Cloud tiles.', 'Hero run animation frame 1 of 3 — played while running on the ground.', 'Hero run animation frame 2 of 3.', 'Hero run animation frame 3 of 3.', 'Checkpoint flag before the hero reaches it.', 'Checkpoint flag lit after the hero reaches it — the respawn point.', 'Blaster power-up — collect it to let the hero fire bullets with Y.', 'Bouncer enemy — hops up and down in place (200 pts).', 'Flyer enemy — loops through the air around its marker (150 pts).'],
   shmup: ['Your star fighter. Moves with the D-pad.', 'Straight-flying enemy (100 pts).', 'Zig-zagging enemy (150 pts).', 'Armoured gunship that fires aimed shots (300 pts).', 'Collect for an extra heart (+500 pts).', 'Tough drifting rock (50 pts).', 'The boss core — centre of the multi-part boss (5000 pts).', 'The boss’s armoured wings, mirrored on each side.', 'The boss’s lower cannon pods.'],
 };
 

@@ -47,7 +47,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - **Five-times-longer stages:** 320×16 tile level (5120 px wide, 16 px tiles) with horizontal camera scrolling. The engine streams one 16-tile map column at a time into a 32-column VRAM ring during vblank, so a stage can be as long as the ROM allows without extra scrolling hardware.
 - 3-bit fixed-point physics (1 px = 8 units): 1.5 px/frame walk, 2.5 px/frame sprint while holding X, ~4.5-tile jump (slightly higher when sprinting), gravity, short-hop cut-off, tile collision.
 - **Hero animation:** a three-frame run cycle (**Hero Run 1–3**, paintable in the Art tab) plays while the hero runs on the ground; standing and airborne poses use the idle **Hero** frame.
-- Patrol enemies (Slime 100 pts, Spiker 200 pts) turn at walls and ledges. Stomp them by falling onto them; walking into them costs a heart.
+- Patrol enemies (Slime 100 pts, Spiker 200 pts) turn at walls and ledges. The **Bouncer** (200 pts) hops up and down in place, and the **Flyer** (150 pts) loops diagonally through the air around its marker ignoring terrain. Stomp them by falling onto them; walking into them costs a heart. All of them can also be destroyed with the blaster.
 - Coins (+10), hearts (+1 heart), hazards (spikes/lava) and a Goal Flag (+1000, clears the stage).
 - Up to 63 markers (Start, Goal, Checkpoints, enemies, collectibles, moving platforms, springs, turrets and the Blaster power-up), 64 active entity slots.
 - **Blaster power-up:** collect the Blaster marker to arm the hero's gun for the rest of the stage (the bullet icon appears beside the hearts). Press Y to fire up to four 8x8 bullets at a time in the facing direction; they destroy Slimes, Spikers and Turrets and stop at solid tiles.

@@ -4,7 +4,7 @@ import { FONT_ORDER, HEART_GLYPH, FONT_TILE_COUNT, glyphFor } from '../font.js';
 import { MOVING_CLOUD_TILE, COIN_BLOCK_TILE, SPIKES_TILE } from '../art.js';
 
 export const BG_TILES_WORDS = 0x1000;   // 256 tiles (4bpp) at VRAM $0000 — 64 16x16 meta tiles
-export const SPR_TILES_WORDS = 0x0400;  // 64 tiles (4bpp) at VRAM $4000
+export const SPR_TILES_WORDS = 0x0800;  // 128 tiles (4bpp) at VRAM $4000 — 32 16x16 sprites
 export const FONT_TILES_WORDS = 0x0400; // 64 tiles (4bpp) at VRAM $5000
 export const TILEMAP_WORD = 0x2000;
 
@@ -14,11 +14,11 @@ export function metaTileTopLeft(t) {
 }
 // 16x16 sprites use the same packing inside the object character table.
 export function spriteTileTopLeft(i) {
-  return ((i >> 3) & 1) * 32 + (i & 7) * 2;
+  return ((i >> 3) & 3) * 32 + (i & 7) * 2;
 }
 export function buildSpriteTileTable() {
-  const a = new Array(16).fill(0);
-  for (let i = 0; i < 16; i++) a[i] = spriteTileTopLeft(i);
+  const a = new Array(32).fill(0);
+  for (let i = 0; i < 32; i++) a[i] = spriteTileTopLeft(i);
   return a;
 }
 
@@ -82,8 +82,8 @@ export function buildSpikeFrames(tiles) {
 }
 
 export function buildSpriteTiles(sprites) {
-  const out = new Uint8Array(64 * 32);
-  for (let i = 0; i < 16; i++) {
+  const out = new Uint8Array(128 * 32);
+  for (let i = 0; i < 32; i++) {
     const px = sprites[i] ? sprites[i].pixels : new Uint8Array(256);
     const base = spriteTileTopLeft(i);
     const put = (tileIndex, ox, oy) => out.set(encodeTile8(px, ox, oy, 16), tileIndex * 32);

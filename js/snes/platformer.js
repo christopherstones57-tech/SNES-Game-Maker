@@ -745,9 +745,19 @@ pl_store_vx:
   sta ENT_BASE+10,x
   sta ENT_BASE+12,x
   lda ENT_BASE,x
+  cmp #$000C
+  beq pl_init_bouncer
+  cmp #$000D
+  beq pl_init_flyer
   cmp #$0007
   bne pl_spawn_advance
   jsr init_moving_platform
+  bra pl_spawn_advance
+pl_init_bouncer:
+  jsr init_bouncer
+  bra pl_spawn_advance
+pl_init_flyer:
+  jsr init_flyer
 pl_spawn_advance:
   txa
   clc
@@ -797,6 +807,28 @@ pl_spawn_done:
   lda #SPIKE_DOWN_TIME
   sta SPIKE_TMR
   jsr upload_spike_frame
+  rts
+
+; Bouncer: hop upward from the marker row and rebound forever.
+init_bouncer:
+  rep #$30
+  lda ENT_BASE+4,x
+  sta ENT_BASE+10,x
+  lda #$FFE4            ; -28 units: about a 3-tile hop with gravity 1
+  sta ENT_BASE+8,x
+  rts
+
+; Flyer: diagonal flight in a bounded rectangle around its marker.
+init_flyer:
+  rep #$30
+  lda ENT_BASE+2,x
+  sta ENT_BASE+10,x     ; anchor x
+  lda ENT_BASE+4,x
+  sta ENT_BASE+12,x     ; anchor y
+  lda #$000C            ; 1.5 px/frame horizontally
+  sta ENT_BASE+6,x
+  lda #$0009            ; ~1.1 px/frame vertically
+  sta ENT_BASE+8,x
   rts
 
 ; Configure a moving platform entity from its packed extra word:
@@ -1624,6 +1656,110 @@ pe_reverse:
   sta ENT_BASE+6,x
   bra pe_done
 
+; Bouncer: gravity hop that rebounds from its marker baseline forever.
+update_bouncer:
+  rep #$30
+  lda ENT_BASE+8,x
+  clc
+  adc #$0001
+  sta ENT_BASE+8,x
+  lda ENT_BASE+4,x
+  clc
+  adc ENT_BASE+8,x
+  sta ENT_BASE+4,x
+  bmi ub_hit_top
+  cmp ENT_BASE+10,x
+  bcc ub_done
+  lda ENT_BASE+10,x
+  sta ENT_BASE+4,x
+  lda #$FFE4
+  sta ENT_BASE+8,x
+  bra ub_done
+ub_hit_top:
+  lda #$0000
+  sta ENT_BASE+4,x
+  sta ENT_BASE+8,x
+ub_done:
+  rts
+
+; Flyer: glide horizontally and vertically, bouncing within 3x1.5 tiles of
+; its marker while ignoring terrain.
+update_flyer:
+  rep #$30
+  lda ENT_BASE+6,x
+  bmi uf_x_left
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  sta ENT_BASE+2,x
+  bra uf_x_check
+uf_x_left:
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  bcs uf_x_left_ok
+  lda #$0000
+  sta ENT_BASE+2,x
+  bra uf_x_reverse
+uf_x_left_ok:
+  sta ENT_BASE+2,x
+uf_x_check:
+  lda ENT_BASE+2,x
+  sec
+  sbc ENT_BASE+10,x
+  bmi uf_x_neg
+  cmp #$0181
+  bcc uf_x_done
+  bra uf_x_reverse
+uf_x_neg:
+  eor #$FFFF
+  inc a
+  cmp #$0181
+  bcc uf_x_done
+uf_x_reverse:
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+uf_x_done:
+  lda ENT_BASE+8,x
+  bmi uf_y_up
+  lda ENT_BASE+4,x
+  clc
+  adc ENT_BASE+8,x
+  sta ENT_BASE+4,x
+  bra uf_y_check
+uf_y_up:
+  lda ENT_BASE+4,x
+  clc
+  adc ENT_BASE+8,x
+  bcs uf_y_up_ok
+  lda #$0000
+  sta ENT_BASE+4,x
+  bra uf_y_reverse
+uf_y_up_ok:
+  sta ENT_BASE+4,x
+uf_y_check:
+  lda ENT_BASE+4,x
+  sec
+  sbc ENT_BASE+12,x
+  bmi uf_y_neg
+  cmp #$00C1
+  bcc uf_y_done
+  bra uf_y_reverse
+uf_y_neg:
+  eor #$FFFF
+  inc a
+  cmp #$00C1
+  bcc uf_y_done
+uf_y_reverse:
+  lda ENT_BASE+8,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+8,x
+uf_y_done:
+  rts
+
 ; Update one active entity. X = entity offset; returns via RTS.
 update_one_entity:
   rep #$30
@@ -1647,17 +1783,38 @@ uoe_chk10:
   brl uoe_checkpoint
 uoe_chk11:
   cmp #$000B
-  bne uoe_chk3
+  bne uoe_chk12
   brl uoe_blaster
+uoe_chk12:
+  cmp #$000C
+  bne uoe_chk13
+  brl uoe_bouncer_enemy
+uoe_chk13:
+  cmp #$000D
+  bne uoe_chk3
+  brl uoe_flyer_enemy
 uoe_chk3:
   cmp #$0003
-  beq uoe_collect
+  bne uoe_chk4
+  brl uoe_collect
+uoe_chk4:
   cmp #$0004
-  beq uoe_collect
+  bne uoe_chk5
+  brl uoe_collect
+uoe_chk5:
   cmp #$0005
-  beq uoe_goal
-  ; enemy
+  bne uoe_enemy_start
+  brl uoe_goal
+uoe_enemy_start:
+  ; patrol enemy
   jsr patrol_entity
+  bra uoe_enemy_after_move
+uoe_bouncer_enemy:
+  jsr update_bouncer
+  bra uoe_enemy_after_move
+uoe_flyer_enemy:
+  jsr update_flyer
+uoe_enemy_after_move:
   ldx ENT_OFF
   jsr ent_touch_player
   bne uoe_enemy_touch
@@ -1671,11 +1828,18 @@ uoe_enemy_touch:
   sta ENT_BASE,x
   lda TMP_TILE
   cmp #$0002
-  bne uoe_stomp_slime
-  lda #$0200
-  bra uoe_stomp_score
-uoe_stomp_slime:
+  beq uoe_stomp_200
+  cmp #$000C
+  beq uoe_stomp_200
+  cmp #$000D
+  beq uoe_stomp_150
   lda #$0100
+  bra uoe_stomp_score
+uoe_stomp_150:
+  lda #$0150
+  bra uoe_stomp_score
+uoe_stomp_200:
+  lda #$0200
 uoe_stomp_score:
   jsr add_score
   lda #$FFEC
@@ -2234,7 +2398,7 @@ uhb_next:
   rts
 
 ; bullet_hits_entity: X = bullet offset -> A16 = 1 and destroys a struck
-; enemy or turret (Slime, Spiker, Turret). Other markers are ignored.
+; enemy or turret. Other markers are ignored.
 bullet_hits_entity:
   rep #$30
   lda BULLET_BASE,x
@@ -2245,14 +2409,20 @@ bullet_hits_entity:
 bhe_loop:
   lda ENT_BASE,y
   and #$00FF
-  beq bhe_next
+  bne bhe_nonzero
+  brl bhe_next
+bhe_nonzero:
   cmp #$0001
   beq bhe_check
   cmp #$0002
   beq bhe_check
   cmp #$0009
   beq bhe_check
-  bra bhe_next
+  cmp #$000C
+  beq bhe_check
+  cmp #$000D
+  beq bhe_check
+  brl bhe_next
 bhe_check:
   lda TMP_W2
   sec
@@ -2289,11 +2459,16 @@ bhe_y_ok:
   sta ENT_BASE,y
   lda TMP_TILE
   cmp #$0001
-  bne bhe_score_200
-  lda #$0100
-  bra bhe_score_add
-bhe_score_200:
+  beq bhe_score_100
+  cmp #$000D
+  beq bhe_score_150
   lda #$0200
+  bra bhe_score_add
+bhe_score_150:
+  lda #$0150
+  bra bhe_score_add
+bhe_score_100:
+  lda #$0100
 bhe_score_add:
   jsr add_score
   lda #SFX_HIT
@@ -2983,8 +3158,8 @@ bo_end:
     'spr_tiles:', ...dataLines(asset.sprTiles),
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
-    'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
-    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D,$0F',
+    'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 32).join(','),
+    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D,$0F,$10,$11',
     'tile_word_tbl:', '  .word ' + tileWords.join(','),
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,

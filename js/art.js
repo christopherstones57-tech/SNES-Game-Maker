@@ -1126,6 +1126,44 @@ function sprCheckpointLit() {
   return p;
 }
 
+// Bouncer enemy: a rubbery red ball that hops up and down on the spot.
+function sprBouncer() {
+  const p = blankPixels(0);
+  ellipse(p, 8, 8.4, 5.8, 5.8, 8);
+  ellipse(p, 8, 7.6, 4.6, 4.2, 9);
+  ellipse(p, 6.8, 5.8, 2.2, 1.6, 8);
+  px(p, 5, 5, 1); px(p, 6, 4, 1); px(p, 4, 6, 1);
+  // eyes
+  ellipse(p, 5.5, 8.2, 1.3, 1.6, 1);
+  ellipse(p, 10.5, 8.2, 1.3, 1.6, 1);
+  px(p, 6, 8, 5); px(p, 6, 9, 5); px(p, 10, 8, 5); px(p, 10, 9, 5);
+  // grin and little feet
+  row(p, 11, 6, 9, 5); px(p, 6, 12, 5); px(p, 9, 12, 5);
+  rect(p, 4, 13, 2, 2, 9); rect(p, 10, 13, 2, 2, 9);
+  outline(p, 5);
+  return p;
+}
+// Flyer enemy: a purple bat that loops around its marker in the air.
+function sprFlyer() {
+  const p = blankPixels(0);
+  // left wing
+  row(p, 4, 3, 6, 15); row(p, 5, 1, 6, 15); row(p, 6, 1, 7, 15);
+  row(p, 7, 2, 6, 11); px(p, 2, 8, 15); px(p, 3, 7, 11); px(p, 4, 6, 11);
+  // right wing
+  row(p, 4, 9, 12, 15); row(p, 5, 9, 14, 15); row(p, 6, 8, 14, 15);
+  row(p, 7, 9, 13, 11); px(p, 13, 8, 15); px(p, 12, 7, 11); px(p, 11, 6, 11);
+  // ears and body
+  rect(p, 5, 2, 2, 3, 15); rect(p, 9, 2, 2, 3, 15);
+  ellipse(p, 8, 8.5, 2.9, 4.2, 15);
+  ellipse(p, 8, 8.5, 1.9, 3.1, 11);
+  // golden eyes, fangs and nose
+  px(p, 7, 8, 6); px(p, 9, 8, 6);
+  px(p, 7, 11, 1); px(p, 9, 11, 1);
+  px(p, 8, 10, 5);
+  outline(p, 5);
+  return p;
+}
+
 const PLATFORMER_SPRITE_DEFS = [
   ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
   ['Goal Flag', sprFlag], ['Heart', sprHeart], ['Spiker', sprSpiker],
@@ -1134,6 +1172,7 @@ const PLATFORMER_SPRITE_DEFS = [
   ['Hero Run 1', sprHeroRun1], ['Hero Run 2', sprHeroRun2], ['Hero Run 3', sprHeroRun3],
   ['Checkpoint', sprCheckpoint], ['Checkpoint Lit', sprCheckpointLit],
   ['Blaster Power-Up', sprBlaster],
+  ['Bouncer', sprBouncer], ['Flyer', sprFlyer],
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
@@ -1153,6 +1192,8 @@ export const PLATFORMER_ENTITIES = [
   { id: 9, key: 'turret', name: 'Turret', sprite: 8 },
   { id: 10, key: 'checkpoint', name: 'Checkpoint', sprite: 13 },
   { id: 11, key: 'blaster', name: 'Blaster', sprite: 15 },
+  { id: 12, key: 'bouncer', name: 'Bouncer', sprite: 16 },
+  { id: 13, key: 'flyer', name: 'Flyer', sprite: 17 },
 ];
 export const SHMUP_ENTITIES = [
   { id: 1, key: 'scout', name: 'Scout', sprite: 1 },
