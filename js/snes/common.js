@@ -543,6 +543,9 @@ add_score:
   rep #$20
   sta TMP_ADD
   sep #$20
+  lda $4200
+  and #$7F
+  sta $4200            ; mask NMI so no handler runs with decimal mode still set
   sed
   clc
   lda SCORE_B+2
@@ -555,6 +558,9 @@ add_score:
   adc #$00
   sta SCORE_B
   cld
+  lda $4200
+  ora #$80
+  sta $4200
   rep #$20
   rts
 

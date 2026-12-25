@@ -177,6 +177,8 @@ export function buildTilemapShmup(level) {
   return out;
 }
 
+export const COIN_BLOCK_COINS = 5; // coins each Coin Block gives before it runs dry
+
 export function buildCollision(project, level) {
   const L = level || project.levels[0];
   const cols = L.cols, rows = L.rows;
@@ -185,8 +187,9 @@ export function buildCollision(project, level) {
     for (let r = 0; r < rows; r++) {
       const t = L.tiles[r * cols + c] | 0;
       const def = project.tiles[t] || {};
-      // Collision bits: 1 solid, 2 hazard, 4 coin block (solid and bumps out coins).
-      const coinBlock = t === COIN_BLOCK_TILE ? 5 : 0;
+      // Collision bits: 1 solid, 2 hazard, 4 coin block; bits 3-7 count the
+      // coins a coin block has left (the engine decrements them as it is hit).
+      const coinBlock = t === COIN_BLOCK_TILE ? (5 | (COIN_BLOCK_COINS << 3)) : 0;
       out[c * rows + r] = coinBlock | (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
     }
   }

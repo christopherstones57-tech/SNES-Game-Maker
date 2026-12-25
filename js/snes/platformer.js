@@ -1818,8 +1818,30 @@ spj_free:
   rts
 
 ; Knock a coin out of a Coin Block tile (TMP_COL/TMP_ROW) and award it.
+; Each block holds a finite number of coins (bits 3-7 of its collision byte);
+; once they are spent the block still bonks but gives nothing.
 hit_coin_block:
   rep #$30
+  lda TMP_COL
+  asl a
+  asl a
+  asl a
+  asl a
+  clc
+  adc TMP_ROW
+  tax
+  sep #$20
+  lda STAGE_COLL,x
+  and #$F8              ; coins left in this block
+  beq hcb_empty
+  sec
+  sbc #$08
+  sta TMP_FLAG
+  lda STAGE_COLL,x
+  and #$07
+  ora TMP_FLAG
+  sta STAGE_COLL,x
+  rep #$20
   ldy #$0000
 hcb_find:
   lda POP_BASE+6,y
@@ -1846,12 +1868,7 @@ hcb_free:
   asl a
   asl a
   asl a
-  sec
-  sbc #$0040              ; start 8 px above the block (3-bit fixed point)
-  bcs hcb_y_ok
-  lda #$0000
-hcb_y_ok:
-  sta POP_BASE+2,y
+  sta POP_BASE+2,y        ; starts hidden behind the block and rises out of its top
   lda #$FFE0              ; pop upward at 4 px/frame
   sta POP_BASE+4,y
   lda #$0022              ; 34 frames: arc up and back to the block top
@@ -1861,6 +1878,9 @@ hcb_score:
   jsr add_score
   lda #SFX_COIN
   jsr sfx_play
+  rts
+hcb_empty:
+  rep #$20
   rts
 
 ; Advance popped coins: rise, fall under gravity and vanish.
@@ -1882,6 +1902,10 @@ upc_loop:
   adc #$0002
   sta POP_BASE+4,x
 upc_next:
+  inx
+  inx
+  inx
+  inx
   inx
   inx
   inx
@@ -2346,10 +2370,14 @@ dw_pop_loop:
   sta SPR_Y
   lda #COIN_SPR_TILE
   sta SPR_TILE
-  lda #$0030            ; OAM priority 3
+  lda #$0020            ; priority 2: slides out from behind the solid block tile
   sta SPR_ATTR
   jsr add_spr16
 dw_pop_next:
+  inx
+  inx
+  inx
+  inx
   inx
   inx
   inx
