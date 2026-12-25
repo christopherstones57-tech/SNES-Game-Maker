@@ -2434,12 +2434,12 @@ up_horiz_ready:
   lda NEW_W
   and #PAD_JUMP
   beq up_no_jump
-  lda #$FFCD
+  lda #$FFD0
   sta PL_VY
   lda JOY_W
   and #PAD_X
   beq up_jump_set
-  lda #$FFC7
+  lda #$FFCA
   sta PL_VY
 up_jump_set:
   lda #$0000

@@ -45,7 +45,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 ### Platformer engine
 
 - **Five-times-longer stages:** 320×16 tile level (5120 px wide, 16 px tiles) with horizontal camera scrolling. The engine streams one 16-tile map column at a time into a 32-column VRAM ring during vblank, so a stage can be as long as the ROM allows without extra scrolling hardware.
-- 3-bit fixed-point physics (1 px = 8 units): 1.5 px/frame walk, 2.5 px/frame sprint while holding X, ~5-tile jump (slightly higher when sprinting), gravity, short-hop cut-off, tile collision.
+- 3-bit fixed-point physics (1 px = 8 units): 1.5 px/frame walk, 2.5 px/frame sprint while holding X, ~4.5-tile jump (slightly higher when sprinting), gravity, short-hop cut-off, tile collision.
 - **Hero animation:** a three-frame run cycle (**Hero Run 1–3**, paintable in the Art tab) plays while the hero runs on the ground; standing and airborne poses use the idle **Hero** frame.
 - Patrol enemies (Slime 100 pts, Spiker 200 pts) turn at walls and ledges. Stomp them by falling onto them; walking into them costs a heart.
 - Coins (+10), hearts (+1 heart), hazards (spikes/lava) and a Goal Flag (+1000, clears the stage).

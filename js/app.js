@@ -509,6 +509,7 @@ function renderDesignPanel() {
         <button class="btn btn-sm" id="btnDupStage" title="Duplicate this stage" ${atMax ? 'disabled' : ''}>Duplicate</button>
         <button class="btn btn-sm btn-icon" id="btnStageLeft" title="Move stage left" aria-label="Move stage left" ${si === 0 ? 'disabled' : ''}>←</button>
         <button class="btn btn-sm btn-icon" id="btnStageRight" title="Move stage right" aria-label="Move stage right" ${si === stageCount - 1 ? 'disabled' : ''}>→</button>
+        ${isPlatformer ? `<button class="btn btn-sm" id="btnClearLevel" title="Erase all tiles and markers, leaving only Sky">Erase All</button>` : ''}
         <button class="btn btn-sm btn-danger" id="btnDelStage" title="Delete this stage" ${stageCount <= 1 ? 'disabled' : ''}>Delete</button>
       </div>
       <span class="stage-meta hint small">Stage ${si + 1} of ${stageCount} · up to ${MAX_STAGES}</span>
@@ -550,6 +551,8 @@ function renderDesignPanel() {
   $('#btnDupStage').addEventListener('click', duplicateStage);
   $('#btnStageLeft').addEventListener('click', () => moveStage(-1));
   $('#btnStageRight').addEventListener('click', () => moveStage(1));
+  const clearBtn = $('#btnClearLevel');
+  if (clearBtn) clearBtn.addEventListener('click', clearLevel);
   $('#btnDelStage').addEventListener('click', deleteStage);
   $('#btnUndo').addEventListener('click', undoLevel);
   $('#btnRedo').addEventListener('click', redoLevel);
@@ -602,6 +605,19 @@ function duplicateStage() {
   markDirty();
   renderActivePanel();
   toast(`Duplicated to Stage ${ed.stage + 1}`);
+}
+function clearLevel() {
+  const p = current();
+  const L = activeLevel(p);
+  pushLevelUndo();
+  L.tiles.fill(0);
+  L.entities.fill(0);
+  L.entityProps = {};
+  ed.selectedMarker = null;
+  markDirty();
+  drawLevelCanvas();
+  if (p.type === 'platformer') renderBrushPanel();
+  toast(`Stage ${stageIndex(p) + 1} cleared to Sky — Undo restores it`);
 }
 function moveStage(dir) {
   const p = current();
@@ -1389,7 +1405,7 @@ function renderSettingsPanel() {
           <h3>Designer tips</h3>
           <div class="steps-list" style="margin-top:8px">
             ${isPlatformer
-              ? `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. Each platformer stage is 320 tiles (5120 px, 20 screens) wide, and the game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Hold X to run faster and jump slightly higher — leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Paint Hill and Far Hill tiles behind the stage for background scenery, and Moving Cloud blocks drift across the sky by themselves. The ten Castle Picture tiles (Top 1–5 and Bottom 1–5) connect side by side into one giant castle backdrop. The ten Custom Background tiles are blank canvases you can paint in Art, rename and configure however you like.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate. Collect a Blaster marker to arm the hero’s gun, then press Y to fire.</li></ul>`
+              ? `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. Each platformer stage is 320 tiles (5120 px, 20 screens) wide, and the game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 4–5 tiles high and 5 tiles across. Hold X to run faster and jump slightly higher — leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Paint Hill and Far Hill tiles behind the stage for background scenery, and Moving Cloud blocks drift across the sky by themselves. The ten Castle Picture tiles (Top 1–5 and Bottom 1–5) connect side by side into one giant castle backdrop. The ten Custom Background tiles are blank canvases you can paint in Art, rename and configure however you like.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate. Collect a Blaster marker to arm the hero’s gun, then press Y to fire.</li></ul>`
               : `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — each stage has its own starfield and enemy waves, played in order with Mission Complete between stages.</li><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Place the Boss marker on the last wave row — the mission can only be completed after the boss is destroyed.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>`}
           </div>
         </div>
