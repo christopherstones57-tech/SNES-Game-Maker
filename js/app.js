@@ -764,7 +764,10 @@ function paintLevelCell(col, row) {
   }
   markDirty();
   drawLevelCanvas();
-  if (p.type === 'platformer' && (ed.tool === 'erase' || ed.brush.kind !== 'tile')) renderBrushPanel();
+  if (p.type === 'platformer' && (ed.tool === 'erase' || ed.brush.kind !== 'tile')) {
+    renderBrushPanel();
+    if (ed.selectedMarker != null) { const bp = document.getElementById('brushPanel'); if (bp) bp.scrollTop = 0; }
+  }
 }
 function bindLevelCanvas(canvas) {
   if (!canvas) return;
@@ -780,6 +783,7 @@ function bindLevelCanvas(canvas) {
       const L = activeLevel(p);
       ed.selectedMarker = (L.entities[cell.idx] | 0) ? cell.idx : null;
       renderBrushPanel();
+      const bp = document.getElementById('brushPanel'); if (bp) bp.scrollTop = 0;
       drawLevelCanvas();
       return;
     }
@@ -917,6 +921,11 @@ function markerInspectorHtml(p, L) {
   const id = idx != null && idx >= 0 && idx < L.entities.length ? (L.entities[idx] | 0) : 0;
   const def = id ? ENTITIES.platformer.find(e => e.id === id) : null;
   let body = '<p class="hint small">Tap a placed marker with Inspect (or paint one) to edit its behaviour.</p>';
+  if (!def && ed.brush.kind === 'entity') {
+    const brushKey = platformerMarkerKey(ed.brush.id | 0);
+    const brushDef = ENTITIES.platformer.find(e => e.id === ed.brush.id);
+    if (brushKey && brushDef) body = `<p class="hint small">Paint a ${escapeHtml(brushDef.name)} marker on the stage (or tap an existing one with Inspect) to edit its settings here.</p>`;
+  }
   let editable = false;
   if (def) {
     const key = platformerMarkerKey(id);
@@ -981,6 +990,7 @@ function renderBrushPanel() {
   panel.innerHTML = `
     <div class="panel-heading"><h3>Brush</h3><button class="btn btn-sm ${isErase ? 'btn-primary' : ''}" id="btnBrushErase">Erase</button></div>
     ${selHtml}
+    ${markerInspectorHtml(p, activeLevel(p))}
     <div class="divider"></div>
     <div>
       <div class="panel-heading" style="margin-bottom:8px"><h3>Terrain</h3><span class="hint small">${isTile && !isErase ? 'Selected' : 'Tap to paint tiles'}</span></div>
@@ -996,7 +1006,6 @@ function renderBrushPanel() {
         ${ENTITIES[p.type].map(e => `<button class="entity-btn ${!isErase && !isTile && ed.brush.id === e.id ? 'active' : ''}" data-brush="entity:${e.id}" title="${escapeHtml(e.name)}"><canvas width="16" height="16" class="checker-bg" data-brush-spr="${e.sprite}"></canvas><span>${escapeHtml(e.name)}</span></button>`).join('')}
       </div>
     </div>
-    ${markerInspectorHtml(p, activeLevel(p))}
     <div class="divider"></div>
     <div class="legend-list">
       <div><span class="legend-dot" style="background:var(--green)"></span>Solid tile — blocks movement</div>
