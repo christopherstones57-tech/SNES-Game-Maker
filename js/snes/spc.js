@@ -20,6 +20,57 @@ const TRACK_BASE = 0x0880;    // tempo, row count, then interleaved lead/bass ro
 
 const MUSIC_LOW_MIDI = 36;    // C2
 const MUSIC_NOTES = 60;       // C2..B6
+export const TRACK_STEPS = 128;
+export const TEMPOS = [15, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4]; // frames per sixteenth
+export const MUSIC_SAMPLES = {
+  bass: [5, 5, 5, 5, 5, 5, 5, 5, -5, -5, -5, -5, -5, -5, -5, -5],
+  lead: [6, 6, 6, 6, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2],
+};
+
+// Projects store MIDI pitches, with zero for a rest. Never trim trailing rests:
+// both voices share the same 128-step loop, even if only one is in use.
+export function normalizeChiptune(raw) {
+  const channel = (name) => Array.from({ length: TRACK_STEPS }, (_, i) => {
+    const n = raw?.[name]?.[i];
+    return Number.isInteger(n) && n >= MUSIC_LOW_MIDI && n < MUSIC_LOW_MIDI + MUSIC_NOTES ? n : 0;
+  });
+  return { tempo: TEMPOS.includes(raw?.tempo) ? raw.tempo : 8, lead: channel('lead'), bass: channel('bass') };
+}
+
+export function createStarterChiptune() {
+  const roots = [60, 57, 65, 67, 62, 59, 67, 69];
+  const lead = [], bass = [];
+  const patterns = [
+    [12, 7, 4, 7, 12, 7, 4, 7, 12, 14, 16, 14, 12, 7, 4, 7],
+    [12, 16, 19, 16, 12, 16, 19, 16, 14, 16, 19, 16, 14, 12, 11, 12],
+    [12, 7, 4, 7, 12, 7, 4, 7, 16, 14, 12, 9, 7, 9, 12, 14],
+    [12, 7, 4, 7, 12, 16, 14, 12, 19, 16, 14, 12, 11, 12, 14, 16],
+    [12, 7, 4, 7, 14, 12, 7, 4, 16, 14, 12, 7, 19, 16, 14, 12],
+    [12, 16, 19, 16, 14, 12, 11, 12, 14, 16, 19, 16, 21, 19, 16, 14],
+    [12, 7, 4, 7, 12, 14, 16, 14, 19, 16, 14, 12, 11, 12, 14, 16],
+    [12, 7, 4, 7, 16, 14, 12, 7, 19, 16, 14, 12, 21, 19, 16, 14],
+  ];
+  roots.forEach((root, bar) => {
+    const pattern = patterns[bar];
+    for (let i = 0; i < 16; i++) lead.push(root + pattern[i]);
+    for (let i = 0; i < 16; i++) bass.push(i % 4 === 0 ? root - 24 : i % 4 === 2 ? root - 17 : 0);
+  });
+  return { tempo: 8, lead, bass };
+}
+
+function packChiptune(raw) {
+  const tune = normalizeChiptune(raw);
+  const offset = n => n ? 2 + (n - MUSIC_LOW_MIDI) * 2 : 0;
+  const bytes = new Uint8Array(2 + TRACK_STEPS * 2);
+  bytes[0] = tune.tempo;
+  bytes[1] = TRACK_STEPS;
+  for (let i = 0; i < TRACK_STEPS; i++) {
+    bytes[2 + i * 2] = offset(tune.lead[i]);
+    bytes[3 + i * 2] = offset(tune.bass[i]);
+  }
+  return bytes;
+}
+
 const TRACK_START = TRACK_BASE + 2;
 
 const hex2 = (v) => '$' + (v & 0xFF).toString(16).toUpperCase().padStart(2, '0');
@@ -420,7 +471,7 @@ music_start:
   mov $34, a
   mov $35, a
   mov $33, a
-  ; voice 6 = pulse lead, voice 7 = square bass, silent and keyed off
+  ; voice 6 = pulse lead, voice 7 = square bass, initially silent
   mov a, #$64
   mov y, #1
   movw $F2, ya
@@ -433,9 +484,7 @@ music_start:
   mov a, #$77
   mov y, #0
   movw $F2, ya
-  mov a, #$5C
-  mov y, #$C0
-  movw $F2, ya
+  ; Zero gain silences both channels. Leave KOFF clear so KON can start notes.
   ; pointer to first row, row count and tempo from the track header
   mov a, #${hex2(TRACK_START & 0xFF)}
   mov $30, a
@@ -714,8 +763,10 @@ function buildTrack(def) {
   return Uint8Array.from(out);
 }
 
-export function buildSpcBlob({ musicTrack = null } = {}) {
-  if (musicTrack && !TRACK_DEFS[musicTrack]) throw new Error(`SPC music: unknown track "${musicTrack}"`);
+export function buildSpcBlob({ musicTrack = null, chiptune = null } = {}) {
+  if (musicTrack && musicTrack !== 'custom' && !TRACK_DEFS[musicTrack]) {
+    throw new Error(`SPC music: unknown track "${musicTrack}"`);
+  }
   const assembled = spcAssemble(SPC_SOURCE, ORIGIN);
   if (assembled.bytes.length > CODE_LIMIT - ORIGIN) {
     throw new Error('SPC700 audio driver code does not fit in its reserved area.');
@@ -729,7 +780,8 @@ export function buildSpcBlob({ musicTrack = null } = {}) {
   }
   if (cursor > SCRIPT_LIMIT) throw new Error('SPC700 sound-effect scripts are too large.');
 
-  const trackBytes = musicTrack ? buildTrack(TRACK_DEFS[musicTrack]) : null;
+  const trackBytes = musicTrack === 'custom' ? packChiptune(chiptune)
+    : musicTrack ? buildTrack(TRACK_DEFS[musicTrack]) : null;
   const end = trackBytes ? TRACK_BASE + trackBytes.length : cursor;
   const blob = new Uint8Array(end - ORIGIN);
   const put = (addr, bytes) => blob.set(bytes, addr - ORIGIN);
@@ -746,8 +798,8 @@ export function buildSpcBlob({ musicTrack = null } = {}) {
   entry(2, WAVE_SQUARE);
   put(DIR_ADDR, dir);
 
-  put(WAVE_SQUARE, brrLoop([5, 5, 5, 5, 5, 5, 5, 5, -5, -5, -5, -5, -5, -5, -5, -5]));
-  put(WAVE_PULSE, brrLoop([6, 6, 6, 6, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2]));
+  put(WAVE_SQUARE, brrLoop(MUSIC_SAMPLES.bass));
+  put(WAVE_PULSE, brrLoop(MUSIC_SAMPLES.lead));
 
   // Per-voice tables, indexed by effect id - 1.
   put(SRC_TBL, Uint8Array.from([0, 0, 1, 1, 0, 0]));

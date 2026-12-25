@@ -5,6 +5,8 @@ import {
 } from './art.js';
 import { cleanTitle } from './font.js';
 import { buildRom, analyzeProject } from './snes/rom.js';
+import { normalizeChiptune, createStarterChiptune } from './snes/spc.js';
+import { renderMusicPanel } from './music.js';
 import { normalizeHex, platformerMarkerKey, normalizePlatformerMarkerProps, PLATFORMER_MARKER_DEFAULTS } from './snes/encode.js';
 import {
   pixelsToCanvas, drawMiniCanvas, drawPixelEditorCanvas, drawPreview,
@@ -29,6 +31,7 @@ const ICONS = {
   back: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
   design: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/></svg>',
   art: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.2-1 10.6-10.6-3.2-3.2L5 15.8 4 20z"/><path d="M13.8 7.2l3.2 3.2"/><path d="M4 20h7"/></svg>',
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 18V5l12-2v13M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h8M17 7h3M4 17h3M12 17h8"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>',
   export: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M5 17v3h14v-3"/></svg>',
   undo: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a5 5 0 010 10h-2"/></svg>',
@@ -218,7 +221,9 @@ function normalizeProject(raw) {
   out.settings.title = typeof out.settings.title === 'string' ? out.settings.title : base.settings.title;
   out.settings.sfx = out.settings.sfx !== false;
   const rawMusic = raw.settings ? raw.settings.music : undefined;
-  out.settings.music = (rawMusic === 'off' || rawMusic === false) ? 'off' : MUSIC_OPTIONS[type].id;
+  out.settings.music = (rawMusic === 'off' || rawMusic === false) ? 'off'
+    : rawMusic === 'custom' ? 'custom' : MUSIC_OPTIONS[type].id;
+  if (out.settings.chiptune) out.settings.chiptune = normalizeChiptune(out.settings.chiptune);
   const G = GRID[type];
   const fallbackStage = base.levels[0];
   const rawStages = Array.isArray(raw.levels) ? raw.levels : (raw.level ? [raw.level] : []);
@@ -422,6 +427,7 @@ function renderEditor() {
   const tabs = [
     ['design', 'Design', ICONS.design],
     ['art', 'Art', ICONS.art],
+    ['music', 'Music', ICONS.music],
     ['settings', 'Settings', ICONS.settings],
     ['export', 'Export ROM', ICONS.export],
   ];
@@ -441,8 +447,8 @@ function renderEditor() {
     <main class="workspace" id="panelHost"></main>
   </div>`;
 
-  $('#btnBack').addEventListener('click', () => { persistNow(); renderHome(); });
-  $('#btnTopPlay').addEventListener('click', () => startTestPlay(p));
+  $('#btnBack').addEventListener('click', () => { ed.stopMusic?.(); persistNow(); renderHome(); });
+  $('#btnTopPlay').addEventListener('click', () => { ed.stopMusic?.(); startTestPlay(p); });
   const nameInput = $('#projectNameTop');
   nameInput.addEventListener('input', () => {
     const v = nameInput.value.trim() || 'Untitled Game';
@@ -454,14 +460,27 @@ function renderEditor() {
   });
   $$('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
     if (ed.tab === btn.dataset.tab) return;
+    ed.stopMusic?.();
+    ed.stopMusic = null;
     ed.tab = btn.dataset.tab;
     renderEditor();
   }));
   renderActivePanel();
 }
 
+function musicOptions(p) {
+  const theme = MUSIC_OPTIONS[p.type];
+  return selectOptions([['off', 'Off'], [theme.id, theme.label], ['custom', 'My chiptune']], p.settings.music);
+}
+
 function renderActivePanel() {
   switch (ed.tab) {
+    case 'music':
+      ed.stopMusic = renderMusicPanel($('#panelHost'), current().settings, musicOptions(current()), () => {
+        ed.exportRom = null;
+        markDirty();
+      }, toast);
+      break;
     case 'art': renderArtPanel(); break;
     case 'settings': renderSettingsPanel(); break;
     case 'export': renderExportPanel(); break;
@@ -1286,8 +1305,6 @@ function bindPixelCanvas(canvas) {
 function renderSettingsPanel() {
   const p = current(); const host = $('#panelHost'); const info = TYPE_INFO[p.type];
   const isPlatformer = p.type === 'platformer';
-  const musicOption = MUSIC_OPTIONS[p.type] || MUSIC_OPTIONS.platformer;
-  const musicOn = p.settings.music !== 'off';
   host.innerHTML = `<div class="tab-panel"><div class="panel-scroll">
     <div class="two-col">
       <div class="stack">
@@ -1310,11 +1327,8 @@ function renderSettingsPanel() {
           </div>
           <div class="field" style="margin-top:12px">
             <label for="setMusic">Music</label>
-            <select class="input" id="setMusic">
-              <option value="off" ${!musicOn ? 'selected' : ''}>Off</option>
-              <option value="${musicOption.id}" ${musicOn ? 'selected' : ''}>${escapeHtml(musicOption.label)} — looping chiptune</option>
-            </select>
-            <span class="hint small">Starts on the title screen, keeps playing during stages and fades out on Game Over or stage clear.</span>
+            <select class="input" id="setMusic">${musicOptions(p)}</select>
+            <span class="hint small">Write your own 128-step loop in Music. The selected track starts on the title screen and fades out on Game Over or stage clear.</span>
           </div>
         </div>
         <div class="form-card">
@@ -1385,7 +1399,8 @@ function renderSettingsPanel() {
     markDirty();
   });
   $('#setMusic').addEventListener('change', (e) => {
-    p.settings.music = e.target.value === 'off' ? 'off' : musicOption.id;
+    p.settings.music = e.target.value;
+    if (p.settings.music === 'custom' && !p.settings.chiptune) p.settings.chiptune = createStarterChiptune();
     ed.exportRom = null;
     markDirty();
   });
@@ -1459,7 +1474,7 @@ function renderExportPanel() {
   const warnings = built.warnings || [];
   const b = built.info;
   const musicOn = p.settings.music !== 'off' && p.settings.music !== false;
-  const musicLabel = (MUSIC_OPTIONS[p.type] || MUSIC_OPTIONS.platformer).label;
+  const musicLabel = p.settings.music === 'custom' ? 'My chiptune · 128 steps' : MUSIC_OPTIONS[p.type].label;
   const warningHtml = warnings.map(w => `<div class="check-item warn"><span class="check-ico">!</span><span>${escapeHtml(w)}</span></div>`).join('');
   const checksHtml = [
     `<div class="check-item"><span class="check-ico">✓</span><span>Valid LoROM header and checksum <b class="mono">${b.checksumHex}</b></span></div>`,

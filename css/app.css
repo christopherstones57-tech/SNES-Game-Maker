@@ -458,3 +458,82 @@ button { cursor: pointer; touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation-duration: .01ms !important; }
 }
+
+
+/* Music: a pair of eight-step banks, stacked on narrow screens. */
+.tune { max-width: 980px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.tune-header h2 { margin: 0; font-size: 24px; letter-spacing: -.03em; }
+.tune-header .field { flex: 0 1 170px; }
+.tune-header .input { font-size: 14px; }
+.tune-desk { padding: 18px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.tune-controls { gap: 8px; }
+.tune-controls .input { width: auto; min-height: 40px; padding: 8px; font-size: 14px; }
+.tune-controls .mono { font-size: 13px; font-variant-numeric: tabular-nums; }
+#tunePosition { color: var(--gold); }
+#tunePlay { min-width: 78px; }
+.tune-bars { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+.tune-bars button { background: var(--bg-2); border: 1px solid var(--line); border-radius: 9px; font: 700 13px var(--mono); color: var(--muted); padding: 6px; }
+.tune-bars [aria-pressed=true] { background: #352d6e; color: white; border-color: var(--violet-2); }
+.tune-mini { display: flex; gap: 1px; margin-top: 5px; }
+.tune-mini i { flex: 1; height: 11px; background: var(--panel-3); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.tune-mini .has-lead { border-top-color: var(--cyan); }
+.tune-mini .has-bass { border-bottom-color: var(--pink); }
+.tune-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tune-lane { display: grid; grid-template-columns: 50px repeat(8, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
+.tune-scale { font: 600 12px var(--mono); text-align: center; color: var(--muted); margin-top: 0; }
+.tune-scale .current { color: var(--gold); }
+.tune .lead { --voice: var(--cyan); color: var(--voice); }
+.tune .bass { --voice: var(--pink); color: var(--voice); }
+.tune-lane button { font-weight: 800; padding: 0; border: 1px solid var(--line); border-radius: 7px; height: 48px; }
+.tune-voice { font-size: 13px; background: transparent; text-transform: capitalize; }
+.tune-voice[aria-pressed=true] { border-color: var(--voice); background: var(--bg-2); }
+.tune-cell { font: 700 14px var(--mono); background: #0d1024; color: var(--muted); }
+.tune-cell:nth-child(4n+2) { background: var(--panel-2); }
+.tune-cell.filled { background: var(--voice); color: var(--bg); }
+.tune-cell[aria-pressed=true], .tune-cell.playing { box-shadow: inset 0 0 0 1px var(--bg), 0 0 0 2px var(--gold); }
+.tune-cell.playing:not(.filled) { background: #55472c; }
+.tune-tools { gap: 6px; }
+.tune-keys { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); height: clamp(104px, 17vh, 156px); border-radius: 10px; padding: 0 2px 2px; background: var(--bg); }
+.tune-keys button { grid-row: 1; grid-column: span 2; display: flex; align-items: flex-end; justify-content: center; padding: 0 0 10px; font-weight: 800; color: #25294c; background: linear-gradient(#c1c7e6, #f5f6ff); border: 1px solid var(--bg); border-radius: 5px 5px 8px 8px; box-shadow: inset 0 -5px #a2a9cb; }
+.tune-keys .sharp { height: 63%; width: 80%; justify-self: center; background: linear-gradient(#0a0b1a, #30375e); color: #eef0ff; z-index: 1; box-shadow: inset 0 -5px #141933, 0 4px 4px #090b1755; font-size: 13px; }
+.tune-keys button:nth-child(1) { grid-column: 1 / 3; }
+.tune-keys button:nth-child(2) { grid-column: 2 / 4; }
+.tune-keys button:nth-child(3) { grid-column: 3 / 5; }
+.tune-keys button:nth-child(4) { grid-column: 4 / 6; }
+.tune-keys button:nth-child(5) { grid-column: 5 / 7; }
+.tune-keys button:nth-child(6) { grid-column: 7 / 9; }
+.tune-keys button:nth-child(7) { grid-column: 8 / 10; }
+.tune-keys button:nth-child(8) { grid-column: 9 / 11; }
+.tune-keys button:nth-child(9) { grid-column: 10 / 12; }
+.tune-keys button:nth-child(10) { grid-column: 11 / 13; }
+.tune-keys button:nth-child(11) { grid-column: 12 / 14; }
+.tune-keys button:nth-child(12) { grid-column: 13 / 15; }
+.tune-keys button.lit, .tune-keys button:active { background: var(--gold); color: var(--bg); box-shadow: inset 0 -4px #ce8a27; }
+.tune input { accent-color: var(--violet); }
+@media (max-width: 830px) {
+  .tune-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .tabs { gap: 2px; justify-content: space-between; }
+  .tab-btn { font-size: clamp(11px, 3.3vw, 13px); padding: 6px 1.3vw; }
+  .tab-btn .tab-ico { display: none; }
+  .tune { gap: 10px; padding: 10px 8px calc(20px + env(safe-area-inset-bottom)); }
+  .tune-header { padding: 0 4px; gap: 8px; }
+  .tune-header > div:first-child { flex-basis: 100%; }
+  .tune-header h2 { font-size: 21px; }
+  .tune-header .field { flex: 1; min-width: 0; gap: 3px; }
+  .tune-header .field label { font-size: 10px; }
+  .tune-header .input { padding: 6px; min-height: 38px; }
+  .tune-desk { padding: 10px; gap: 10px; }
+  .tune-bars { gap: 3px; }
+  .tune-bars button { padding: 5px 2px; }
+  .tune-mini { gap: 0; }
+  .tune-lane { grid-template-columns: 40px repeat(8, minmax(0, 1fr)); gap: 4px; }
+  .tune-lane button { height: 40px; font-size: clamp(10px, 3vw, 13px); }
+  .tune-tools { justify-content: space-between; gap: 3px; }
+  .tune-tools .btn { padding: 5px 1.2vw; font-size: clamp(10px, 3vw, 13px); }
+  .tune-header .spacer, .tune-tools .spacer { display: none; }
+  .tune-controls { gap: 5px; }
+  .tune-controls .mono { font-size: 12px; }
+  .tune-controls .input, #tunePlay { padding: 6px; min-width: 60px; font-size: 13px; }
+}

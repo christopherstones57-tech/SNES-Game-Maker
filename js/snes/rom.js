@@ -10,7 +10,7 @@ import {
 import { MOVING_CLOUD_TILE } from '../art.js';
 import { buildPlatformerSource } from './platformer.js';
 import { buildShmupSource } from './shmup.js';
-import { buildSpcBlob } from './spc.js';
+import { buildSpcBlob, normalizeChiptune } from './spc.js';
 import { textToTiles, cleanTitle } from '../font.js';
 
 export const ROM_SIZE = 1024 * 1024; // 8 Mbit LoROM: 32 banks (program in bank 0, stages in banks 1-31)
@@ -47,6 +47,12 @@ export function analyzeProject(project) {
       if (waveCount > 48) warnings.push(`${pre}There are ${waveCount} wave markers; the SNES engine exports the first 48.`);
     }
   });
+  if (project.settings.music === 'custom') {
+    const tune = normalizeChiptune(project.settings.chiptune);
+    if (!tune.lead.some(Boolean) && !tune.bass.some(Boolean)) {
+      warnings.push('Your custom chiptune is empty. Add notes in Music or select a theme in Settings.');
+    }
+  }
   const rawTitle = String(project.settings.title || project.name || '').toUpperCase().trim();
   if (rawTitle.length > 21) warnings.push('Game title is longer than 21 characters and will be shortened in the ROM header.');
   return warnings;
@@ -102,8 +108,9 @@ export function buildRom(project, { includeSource = false } = {}) {
 
   const sfxEnabled = project.settings.sfx !== false;
   const musicEnabled = project.settings.music !== 'off' && project.settings.music !== false;
-  const musicTrack = musicEnabled ? (isPlatformer ? 'platformer' : 'shmup') : null;
-  const spcBlob = (sfxEnabled || musicEnabled) ? buildSpcBlob({ musicTrack }) : null;
+  const musicTrack = !musicEnabled ? null : project.settings.music === 'custom' ? 'custom' : type;
+  const spcBlob = (sfxEnabled || musicEnabled)
+    ? buildSpcBlob({ musicTrack, chiptune: project.settings.chiptune }) : null;
 
   const asset = {
     bgTiles: buildBgTiles(project.tiles),
