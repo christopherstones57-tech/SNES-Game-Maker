@@ -361,6 +361,136 @@ function tileCoinBlock() {
   return p;
 }
 
+// One 80x32 scene split into ten 16x16 background pieces. Painted together in
+// a 5-wide by 2-tall block (tiles 22-31) they connect seamlessly into a giant
+// castle backdrop. Colour 0 is the sky showing through.
+let bigCastlePieces = null;
+function buildBigCastlePixels() {
+  const W = 80, H = 32;
+  const d = new Uint8Array(W * H);
+  const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) d[y * W + x] = c; };
+  const fill = (x1, y1, x2, y2, c) => {
+    for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) set(x, y, c);
+  };
+  const wall = (x1, y1, x2, y2) => {
+    for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) {
+      let c;
+      if (x === x1 || x === x2 || y === y2) c = 15;
+      else if (y === y1) c = 11;
+      else {
+        const row = Math.floor((y - y1) / 4);
+        const bx = (x + (row & 1) * 4) % 8;
+        if ((y - y1) % 4 === 3 || bx === 7) c = 9;
+        else if ((y - y1) % 4 === 0 || bx === 0) c = 11;
+        else c = 10;
+      }
+      set(x, y, c);
+    }
+  };
+  // Main keep and the two outer towers.
+  wall(20, 14, 59, 28);
+  wall(4, 12, 19, 28);
+  wall(60, 12, 75, 28);
+  // Crenellated battlements along the top of the keep.
+  for (let x = 20; x <= 59; x++) {
+    const m = (x - 20) % 8;
+    if (m >= 4) continue;
+    for (let y = 9; y <= 13; y++) {
+      let c = y === 9 ? 11 : (y === 13 ? 15 : 10);
+      if (m === 0 || m === 3) c = 15;
+      set(x, y, c);
+    }
+  }
+  // Pointed roofs (purple tiles with dark shingle texture and gold eaves).
+  const roof = (cx, y2, slope) => {
+    for (let y = 0; y <= y2; y++) {
+      const half = 0.5 + slope * y;
+      const x1 = Math.round(cx - half), x2 = Math.round(cx + half);
+      for (let x = x1; x <= x2; x++) {
+        let c = 14;
+        if (x === x1 || x === x2) c = 15;
+        else if (y % 3 === 1 && (x + y) % 4 === 0) c = 15;
+        set(x, y, c);
+      }
+      if (y === y2) for (let x = x1; x <= x2; x++) set(x, y, x % 2 === 0 ? 13 : 15);
+    }
+  };
+  roof(39.5, 13, 1.45);
+  roof(11.5, 12, 0.85);
+  roof(67.5, 12, 0.85);
+  // Gold finials on the roof peaks and red pennants flying to the right.
+  fill(39, 0, 40, 1, 13);
+  fill(41, 0, 45, 0, 12); set(41, 1, 12); set(42, 1, 12);
+  fill(11, 0, 12, 1, 13);
+  fill(13, 0, 16, 0, 12); set(13, 1, 12); set(14, 1, 12);
+  fill(67, 0, 68, 1, 13);
+  fill(69, 0, 72, 0, 12); set(69, 1, 12); set(70, 1, 12);
+  // Arched windows with warm gold glass and a pale reflection.
+  const archWindow = (cx, top, bot, half) => {
+    for (let y = top; y <= bot; y++) {
+      const oh = y === top ? half : half + 1;
+      const ih = y === top ? Math.max(0, half - 1) : half;
+      for (let x = cx - oh; x <= cx + oh; x++) set(x, y, 15);
+      for (let x = cx - ih; x <= cx + ih; x++) {
+        let c = 13;
+        if (y === top + 1 && x === cx - ih) c = 2;
+        if (y > top && half >= 2 && x === cx) c = 15;
+        set(x, y, c);
+      }
+    }
+  };
+  archWindow(11, 16, 23, 1);
+  archWindow(68, 16, 23, 1);
+  archWindow(27, 16, 21, 2);
+  archWindow(52, 16, 21, 2);
+  // Red banners flanking the gate.
+  const banner = (x, y) => {
+    fill(x, y, x + 2, y + 6, 12);
+    set(x, y, 13); set(x + 1, y, 13); set(x + 2, y, 13);
+    set(x + 1, y + 3, 13); set(x, y + 5, 13); set(x + 2, y + 5, 13);
+    set(x, y + 7, 12); set(x + 2, y + 7, 12);
+  };
+  banner(23, 16);
+  banner(54, 16);
+  // Grand arched gate with a gold portcullis.
+  for (let y = 21; y <= 28; y++) {
+    const bx = y === 21 ? 37 : 35;
+    const bx2 = y === 21 ? 42 : 44;
+    const ix = y === 21 ? 38 : (y === 22 ? 36 : 35);
+    const ix2 = y === 21 ? 41 : (y === 22 ? 43 : 44);
+    for (let x = bx - 1; x <= bx2 + 1; x++) set(x, y, 11);
+    for (let x = ix; x <= ix2; x++) set(x, y, 15);
+    if (y >= 23 && y <= 27) {
+      for (const gx of [38, 41]) if (gx >= ix && gx <= ix2) set(gx, y, 13);
+      if (y === 25) for (let x = ix; x <= ix2; x++) set(x, y, 13);
+    }
+  }
+  // Stone plinth tying all ten pieces together along the bottom.
+  for (let x = 2; x <= 77; x++) {
+    set(x, 29, 11);
+    set(x, 30, (x - 2) % 8 === 0 ? 15 : 9);
+    set(x, 31, 15);
+  }
+  // Slice the scene into row-major 16x16 pieces.
+  const pieces = [];
+  for (let row = 0; row < 2; row++) for (let col = 0; col < 5; col++) {
+    const tile = new Uint8Array(256);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      tile[y * 16 + x] = d[(row * 16 + y) * W + col * 16 + x];
+    }
+    pieces.push(tile);
+  }
+  return pieces;
+}
+function tileBigCastle(index) {
+  if (!bigCastlePieces) bigCastlePieces = buildBigCastlePixels();
+  return bigCastlePieces[index];
+}
+const BIG_CASTLE_TILE_DEFS = [
+  'Castle Picture Top 1', 'Castle Picture Top 2', 'Castle Picture Top 3', 'Castle Picture Top 4', 'Castle Picture Top 5',
+  'Castle Picture Bottom 1', 'Castle Picture Bottom 2', 'Castle Picture Bottom 3', 'Castle Picture Bottom 4', 'Castle Picture Bottom 5',
+].map((name, i) => [name, false, false, () => tileBigCastle(i)]);
+
 export const PLATFORMER_TILE_DEFS = [
   ['Sky', false, false, tileSky],
   ['Grass', true, false, tileGrass],
@@ -384,9 +514,11 @@ export const PLATFORMER_TILE_DEFS = [
   ['Far Hill', false, false, tileFarHill],
   ['Moving Cloud', false, false, tileMovingCloud],
   ['Coin Block', true, false, tileCoinBlock],
+  ...BIG_CASTLE_TILE_DEFS,
 ];
 export const MOVING_CLOUD_TILE = 20;
 export const COIN_BLOCK_TILE = 21;
+export const BIG_CASTLE_START_TILE = 22;
 
 // ---------------------------------------------------------------------------
 // Shmup tiles (space palette indices 0-15)
@@ -948,6 +1080,28 @@ function sprCheckpoint() {
   outline(p, 5);
   return p;
 }
+// Blaster power-up pickup: a compact ray gun with a glowing muzzle.
+function sprBlaster() {
+  const p = blankPixels(0);
+  // energy spark at the muzzle
+  px(p, 13, 4, 10); px(p, 14, 5, 1); px(p, 14, 6, 10); px(p, 14, 7, 1); px(p, 13, 8, 10);
+  // blue blaster body and barrel
+  rect(p, 2, 5, 11, 3, 11);
+  row(p, 5, 3, 11, 10);
+  rect(p, 10, 5, 3, 3, 1);
+  px(p, 12, 6, 10); px(p, 12, 7, 10);
+  // frame and gold grip
+  rect(p, 3, 8, 5, 2, 12);
+  rect(p, 4, 9, 3, 4, 6);
+  row(p, 10, 4, 6, 7);
+  row(p, 12, 3, 6, 7);
+  // charge cell and highlights
+  rect(p, 7, 6, 3, 1, 1);
+  px(p, 4, 6, 1); px(p, 3, 6, 1);
+  px(p, 2, 6, 10); px(p, 2, 7, 10);
+  outline(p, 5);
+  return p;
+}
 // Checkpoint flag, claimed: bright checkered flag, gold cap and green base.
 function sprCheckpointLit() {
   const p = blankPixels(0);
@@ -970,6 +1124,7 @@ const PLATFORMER_SPRITE_DEFS = [
   ['Cloud Sprite', sprCloud],
   ['Hero Run 1', sprHeroRun1], ['Hero Run 2', sprHeroRun2], ['Hero Run 3', sprHeroRun3],
   ['Checkpoint', sprCheckpoint], ['Checkpoint Lit', sprCheckpointLit],
+  ['Blaster Power-Up', sprBlaster],
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
@@ -988,6 +1143,7 @@ export const PLATFORMER_ENTITIES = [
   { id: 8, key: 'spring', name: 'Spring', sprite: 7 },
   { id: 9, key: 'turret', name: 'Turret', sprite: 8 },
   { id: 10, key: 'checkpoint', name: 'Checkpoint', sprite: 13 },
+  { id: 11, key: 'blaster', name: 'Blaster', sprite: 15 },
 ];
 export const SHMUP_ENTITIES = [
   { id: 1, key: 'scout', name: 'Scout', sprite: 1 },
@@ -1334,6 +1490,7 @@ function buildPlatformerStageInto(L, index) {
   }
   secFinish(L, 256, th, place, d);
   addPlatformerBackdrop(L, d);
+  place(8, 12, 11);           // Blaster power-up close to the start
   putEntity(L, 2, 12, 6);     // Start
   putEntity(L, 160, 12, 10);  // Checkpoint half-way through the stage
   putEntity(L, 317, 12, 5);   // Goal near the far right edge

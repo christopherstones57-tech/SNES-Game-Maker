@@ -43,6 +43,7 @@ export function buildPlatformerSource(project, asset) {
 .equ PROJ_BASE  $0100
 .equ COL_BUF    $0180
 .equ POP_BASE   $0190
+.equ BULLET_BASE $01D0
 .equ REBUILD_BUF $0900
 .equ CLOUD_BUF  $1F00
 .equ REBUILD_PHASE $84
@@ -55,6 +56,9 @@ export function buildPlatformerSource(project, asset) {
 .equ PL_ANIM_TMR $92
 .equ RESP_X     $94
 .equ RESP_Y     $96
+.equ HERO_SHOOT $98
+.equ PL_FIRE_TMR $9A
+.equ HB_PTR     $9C
 .equ TITLE_X    ${asset.centers.title}
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
@@ -639,6 +643,17 @@ pl_zero_pop:
   inx
   cpx #$0040
   bne pl_zero_pop
+  ; no blaster at stage start; clear its bullets (4 slots x 8 bytes)
+  lda #$0000
+  sta HERO_SHOOT
+  sta PL_FIRE_TMR
+  ldx #$0000
+pl_zero_bullets:
+  sta BULLET_BASE,x
+  inx
+  inx
+  cpx #$0020
+  bne pl_zero_bullets
   ldy #$0000
   ldx #$0000
 pl_spawn_loop:
@@ -1575,8 +1590,12 @@ uoe_chk9:
   brl uoe_turret
 uoe_chk10:
   cmp #$000A
-  bne uoe_chk3
+  bne uoe_chk11
   brl uoe_checkpoint
+uoe_chk11:
+  cmp #$000B
+  bne uoe_chk3
+  brl uoe_blaster
 uoe_chk3:
   cmp #$0003
   beq uoe_collect
@@ -1747,6 +1766,19 @@ uoe_cp_clear_next:
   sta RESP_Y
 uoe_cp_done:
   ldx ENT_OFF
+  rts
+uoe_blaster:
+  jsr ent_touch_player
+  beq uoe_blaster_done
+  lda #$0000
+  sta ENT_BASE,x
+  lda #$0001
+  sta HERO_SHOOT
+  lda #$0200
+  jsr add_score
+  lda #SFX_COIN
+  jsr sfx_play
+uoe_blaster_done:
   rts
 
 ; Fire a slow projectile from turret entity X according to its facing config.
@@ -2020,6 +2052,213 @@ php_no:
   lda #$0000
   rts
 
+; ---------------------------------------------------------------------------
+; Hero blaster power-up
+; ---------------------------------------------------------------------------
+; Fire with Y while the blaster is armed. Four 8x8 bullets can be in flight;
+; each travels at 4 px/frame for up to 90 frames.
+update_hero_shooting:
+  rep #$30
+  lda PL_FIRE_TMR
+  beq uhs_timer_ok
+  dec PL_FIRE_TMR
+uhs_timer_ok:
+  lda HERO_SHOOT
+  beq uhs_done
+  lda PL_FIRE_TMR
+  bne uhs_done
+  lda JOY_W
+  and #PAD_Y
+  beq uhs_done
+  ldy #$0000
+uhs_find:
+  lda BULLET_BASE+6,y
+  beq uhs_fire
+  tya
+  clc
+  adc #$0008
+  tay
+  cpy #$0020
+  bne uhs_find
+  rts
+uhs_fire:
+  lda PL_Y
+  clc
+  adc #$0038
+  sta BULLET_BASE+2,y
+  lda PL_FACING
+  bne uhs_fire_left
+  lda PL_X
+  clc
+  adc #$0058
+  sta BULLET_BASE,y
+  lda #$0020
+  sta BULLET_BASE+4,y
+  bra uhs_fired
+uhs_fire_left:
+  lda PL_X
+  sec
+  sbc #$0010
+  bcs uhs_left_ok
+  lda #$0000
+uhs_left_ok:
+  sta BULLET_BASE,y
+  lda #$FFE0
+  sta BULLET_BASE+4,y
+uhs_fired:
+  lda #$005A
+  sta BULLET_BASE+6,y
+  lda #$000C
+  sta PL_FIRE_TMR
+  lda #SFX_SHOT
+  jsr sfx_play
+uhs_done:
+  rts
+
+; Advance hero bullets, fizzling on solid tiles or enemies.
+update_hero_bullets:
+  rep #$30
+  lda #$0000
+  sta HB_PTR
+uhb_loop:
+  ldx HB_PTR
+  lda BULLET_BASE+6,x
+  beq uhb_next
+  dec a
+  sta BULLET_BASE+6,x
+  beq uhb_next
+  lda BULLET_BASE+4,x
+  bmi uhb_move_left
+  lda BULLET_BASE,x
+  clc
+  adc BULLET_BASE+4,x
+  bcs uhb_kill
+  bra uhb_moved
+uhb_move_left:
+  lda BULLET_BASE,x
+  clc
+  adc BULLET_BASE+4,x
+  bcc uhb_kill
+uhb_moved:
+  sta BULLET_BASE,x
+  cmp #$9F80
+  bcs uhb_kill
+  lda BULLET_BASE,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  lda BULLET_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne uhb_kill
+  ldx HB_PTR
+  jsr bullet_hits_entity
+  bne uhb_kill
+  bra uhb_next
+uhb_kill:
+  ldx HB_PTR
+  lda #$0000
+  sta BULLET_BASE+6,x
+uhb_next:
+  lda HB_PTR
+  clc
+  adc #$0008
+  sta HB_PTR
+  cmp #$0020
+  bne uhb_loop
+  rts
+
+; bullet_hits_entity: X = bullet offset -> A16 = 1 and destroys a struck
+; enemy or turret (Slime, Spiker, Turret). Other markers are ignored.
+bullet_hits_entity:
+  rep #$30
+  lda BULLET_BASE,x
+  sta TMP_W2
+  lda BULLET_BASE+2,x
+  sta TMP_W3
+  ldy #$0000
+bhe_loop:
+  lda ENT_BASE,y
+  and #$00FF
+  beq bhe_next
+  cmp #$0001
+  beq bhe_check
+  cmp #$0002
+  beq bhe_check
+  cmp #$0009
+  beq bhe_check
+  bra bhe_next
+bhe_check:
+  lda TMP_W2
+  sec
+  sbc ENT_BASE+2,y
+  bcs bhe_x_right
+  eor #$FFFF
+  inc a
+  cmp #$0040
+  bcc bhe_x_ok
+  brl bhe_next
+bhe_x_right:
+  cmp #$0080
+  bcc bhe_x_ok
+  brl bhe_next
+bhe_x_ok:
+  lda TMP_W3
+  sec
+  sbc ENT_BASE+4,y
+  bcs bhe_y_down
+  eor #$FFFF
+  inc a
+  cmp #$0040
+  bcc bhe_y_ok
+  brl bhe_next
+bhe_y_down:
+  cmp #$0080
+  bcc bhe_y_ok
+  brl bhe_next
+bhe_y_ok:
+  lda ENT_BASE,y
+  and #$00FF
+  sta TMP_TILE
+  lda #$0000
+  sta ENT_BASE,y
+  lda TMP_TILE
+  cmp #$0001
+  bne bhe_score_200
+  lda #$0100
+  bra bhe_score_add
+bhe_score_200:
+  lda #$0200
+bhe_score_add:
+  jsr add_score
+  lda #SFX_HIT
+  jsr sfx_play
+  lda #$0001
+  rts
+bhe_next:
+  tya
+  clc
+  adc #$0010
+  tay
+  cpy #$0400
+  beq bhe_done
+  brl bhe_loop
+bhe_done:
+  lda #$0000
+  rts
+
 update_entities:
   rep #$30
   ldx #$0000
@@ -2083,7 +2322,8 @@ gu_done:
 update_playing:
   rep #$30
   jsr update_moving_platforms
-  ; horizontal intent
+  jsr update_hero_shooting
+  ; horizontal intent (hold X to sprint faster)
   lda #$0000
   sta PL_VX
   lda JOY_W
@@ -2091,6 +2331,12 @@ update_playing:
   beq up_chk_right
   lda #$FFF4
   sta PL_VX
+  lda JOY_W
+  and #PAD_X
+  beq up_left_ready
+  lda #$FFEC
+  sta PL_VX
+up_left_ready:
   lda #$0001
   sta PL_FACING
   bra up_horiz_ready
@@ -2100,10 +2346,16 @@ up_chk_right:
   beq up_horiz_ready
   lda #$000C
   sta PL_VX
+  lda JOY_W
+  and #PAD_X
+  beq up_right_ready
+  lda #$0014
+  sta PL_VX
+up_right_ready:
   lda #$0000
   sta PL_FACING
 up_horiz_ready:
-  ; jump
+  ; jump (holding X gives a slightly higher jump)
   lda PL_GROUND
   beq up_no_jump
   lda NEW_W
@@ -2111,6 +2363,12 @@ up_horiz_ready:
   beq up_no_jump
   lda #$FFCD
   sta PL_VY
+  lda JOY_W
+  and #PAD_X
+  beq up_jump_set
+  lda #$FFC7
+  sta PL_VY
+up_jump_set:
   lda #$0000
   sta PL_GROUND
   lda #SFX_JUMP
@@ -2154,6 +2412,12 @@ up_grav_done:
 up_anim_next:
   lda #$0005
   sta PL_ANIM_TMR
+  lda JOY_W
+  and #PAD_X
+  beq up_anim_advance
+  lda #$0003
+  sta PL_ANIM_TMR
+up_anim_advance:
   lda PL_ANIM_FRM
   inc a
   cmp #$0004
@@ -2205,6 +2469,7 @@ up_after_hazard:
   lda GAME_STATE
   cmp #STATE_PLAY
   bne up_done
+  jsr update_hero_bullets
   jsr update_entities
   lda GAME_STATE
   cmp #STATE_PLAY
@@ -2351,6 +2616,36 @@ dw_proj_next:
   tax
   cpx #$0080
   bne dw_proj_loop
+  ; hero blaster bullets (8x8 font tile 50)
+  ldx #$0000
+dw_hb_loop:
+  lda BULLET_BASE+6,x
+  beq dw_hb_next
+  lda BULLET_BASE,x
+  lsr a
+  lsr a
+  lsr a
+  sec
+  sbc CAM_X
+  sta SPR_X
+  lda BULLET_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  sta SPR_Y
+  lda #$0032
+  sta SPR_TILE
+  lda #$0031
+  sta SPR_ATTR
+  jsr add_spr8
+  rep #$20
+dw_hb_next:
+  txa
+  clc
+  adc #$0008
+  tax
+  cpx #$0020
+  bne dw_hb_loop
   ; popped coins from coin blocks (16x16 coin sprite)
   ldx #$0000
 dw_pop_loop:
@@ -2384,6 +2679,20 @@ dw_pop_next:
   inx
   cpx #$0040
   bne dw_pop_loop
+  ; blaster-armed indicator beside the hearts
+  lda HERO_SHOOT
+  beq dw_no_bullet_hud
+  lda #$00E8
+  sta SPR_X
+  lda #$0008
+  sta SPR_Y
+  lda #$0032
+  sta SPR_TILE
+  lda #$0031
+  sta SPR_ATTR
+  jsr add_spr8
+dw_no_bullet_hud:
+  rep #$20
   rts
 
 ; Drift the placed Moving Cloud blocks across the sky as background sprites.
@@ -2589,7 +2898,7 @@ bo_end:
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
-    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D',
+    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D,$0F',
     'tile_word_tbl:', '  .word ' + tileWords.join(','),
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,

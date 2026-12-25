@@ -20,14 +20,14 @@ Saved games live in `localStorage`. Edits are saved automatically.
 
 - Pair the pad with your phone or computer (Xbox, DualSense/DualShock, Switch Pro and most generic Bluetooth controllers), then press any button on it to wake it.
 - Open **Test in browser** (or the desktop app), tap **Play** in the emulator and press a button on the pad. The emulator picks the pad up automatically — the status pill in the emulator footer turns green and names the connected controller.
-- Controls map the usual way: D-pad or left stick to move, A (bottom face button) jumps / confirms and B also jumps in the platformer, Start starts the game. The emulator's gamepad button (the controller icon in its menu bar) lets you remap or pick which player uses which pad.
+- Controls map the usual way: D-pad or left stick to move, A (bottom face button) jumps / confirms and B also jumps in the platformer, X runs faster and gives a slightly higher jump, Y fires the blaster once collected, and Start starts the game. The emulator's gamepad button (the controller icon in its menu bar) lets you remap or pick which player uses which pad.
 - If the studio is embedded on another site and the embed blocks controller access, the status pill says so — open the page in its own tab and the pad works again.
 
 ### Controls in exported games
 
 | Game | Controls |
 | --- | --- |
-| Platformer | D-pad left/right to move · A or B to jump (hold for a higher jump; release early for a short hop) · stomp enemies from above · Start/A/B on the title screen |
+| Platformer | D-pad left/right to move · A or B to jump (hold for a higher jump; release early for a short hop) · hold X to run faster and jump slightly higher · Y fires a bullet after collecting a Blaster power-up · stomp enemies from above · Start/A/B on the title screen |
 | Space Shooter | D-pad to fly in all directions · lasers fire automatically · Start/A/B on the title screen |
 
 Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the browser build and the desktop app.
@@ -45,14 +45,15 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 ### Platformer engine
 
 - **Five-times-longer stages:** 320×16 tile level (5120 px wide, 16 px tiles) with horizontal camera scrolling. The engine streams one 16-tile map column at a time into a 32-column VRAM ring during vblank, so a stage can be as long as the ROM allows without extra scrolling hardware.
-- 3-bit fixed-point physics (1 px = 8 units): 1.5 px/frame run, ~5-tile jump, gravity, short-hop cut-off, tile collision.
+- 3-bit fixed-point physics (1 px = 8 units): 1.5 px/frame walk, 2.5 px/frame sprint while holding X, ~5-tile jump (slightly higher when sprinting), gravity, short-hop cut-off, tile collision.
 - **Hero animation:** a three-frame run cycle (**Hero Run 1–3**, paintable in the Art tab) plays while the hero runs on the ground; standing and airborne poses use the idle **Hero** frame.
 - Patrol enemies (Slime 100 pts, Spiker 200 pts) turn at walls and ledges. Stomp them by falling onto them; walking into them costs a heart.
 - Coins (+10), hearts (+1 heart), hazards (spikes/lava) and a Goal Flag (+1000, clears the stage).
-- Up to 63 markers (Start, Goal, Checkpoints, enemies, collectibles, moving platforms, springs and turrets), 64 active entity slots.
+- Up to 63 markers (Start, Goal, Checkpoints, enemies, collectibles, moving platforms, springs, turrets and the Blaster power-up), 64 active entity slots.
+- **Blaster power-up:** collect the Blaster marker to arm the hero's gun for the rest of the stage (the bullet icon appears beside the hearts). Press Y to fire up to four 8x8 bullets at a time in the facing direction; they destroy Slimes, Spikers and Turrets and stop at solid tiles.
 - **Checkpoints:** Paint a Checkpoint marker in Design; touching it lights the flag and stores it as the hero's respawn point for the rest of the stage, so losing a heart restarts there instead of at Start. Only the most recently reached checkpoint stays lit, and checkpoints reset when the stage loads.
 - **Moving platforms, springs and turrets:** Paint their markers in Design, then tap **Inspect** (or paint a new marker) to edit its behaviour in the Inspector: moving platforms shuttle horizontally or vertically with selectable distance and speed; springs launch the hero upward with Low, Medium or High bounce; stationary turrets fire slow projectiles Left, Right or Both at Slow, Normal or Fast rate.
-- **Background tiles:** Hill Top, Hill, Far Hill Top and Far Hill paint non-solid scenery behind the action. **Moving Cloud** blocks are lifted into a table at export and drift across the sky as background sprites, behind the terrain and hero.
+- **Background tiles:** Hill Top, Hill, Far Hill Top and Far Hill paint non-solid scenery behind the action. **Moving Cloud** blocks are lifted into a table at export and drift across the sky as background sprites, behind the terrain and hero. Ten **Castle Picture** tiles (Top 1–5 and Bottom 1–5, ids 22–31) are cut from one 80×32 scene and connect seamlessly when arranged in a 5×2 block to form a giant castle backdrop.
 - **Coin Blocks:** the **Coin Block** terrain tile is a solid gold block that can be bumped from underneath a few times — each hit knocks a coin out of its top (+10 points and the coin sound), and after 5 coins the block is spent (it still bonks, but gives nothing more).
 - Tile properties: **Solid** blocks movement, **Hazard** costs a heart.
 - **Starter campaign:** New Platformer projects (and the home screen sample cartridge) start with **20 long stages**, each 320 tiles wide, built from 64-tile sections of flat runs, coin blocks, lava pits, stair pyramids, sky platforms, pipes, spikes, springs, moving platforms and turrets.
