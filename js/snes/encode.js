@@ -1,16 +1,16 @@
 // Binary encoders that turn the studio's editable art and levels into SNES data.
 
 import { FONT_ORDER, HEART_GLYPH, FONT_TILE_COUNT, glyphFor } from '../font.js';
-import { MOVING_CLOUD_TILE, COIN_BLOCK_TILE } from '../art.js';
+import { MOVING_CLOUD_TILE, COIN_BLOCK_TILE, SPIKES_TILE } from '../art.js';
 
-export const BG_TILES_WORDS = 0x0800;   // 128 tiles (4bpp) at VRAM $0000
+export const BG_TILES_WORDS = 0x1000;   // 256 tiles (4bpp) at VRAM $0000 — 64 16x16 meta tiles
 export const SPR_TILES_WORDS = 0x0400;  // 64 tiles (4bpp) at VRAM $4000
 export const FONT_TILES_WORDS = 0x0400; // 64 tiles (4bpp) at VRAM $5000
 export const TILEMAP_WORD = 0x2000;
 
 // 16x16 meta tiles are packed 8 across in 16x16-tile blocks (8x8 hardware tiles).
 export function metaTileTopLeft(t) {
-  return ((t >> 3) & 3) * 32 + (t & 7) * 2;
+  return ((t >> 3) & 7) * 32 + (t & 7) * 2;
 }
 // 16x16 sprites use the same packing inside the object character table.
 export function spriteTileTopLeft(i) {
@@ -41,8 +41,8 @@ export function encodeTile8(pixels, ox = 0, oy = 0, stride = 16) {
 }
 
 export function buildBgTiles(tiles) {
-  const out = new Uint8Array(128 * 32);
-  for (let t = 0; t < 32 && t < tiles.length; t++) {
+  const out = new Uint8Array(256 * 32);
+  for (let t = 0; t < 64 && t < tiles.length; t++) {
     // The moving-cloud block is animated as a drifting sprite, so its static BG
     // tile is left transparent and the cloud sprite does the drawing at runtime.
     const px = t === MOVING_CLOUD_TILE ? new Uint8Array(256) : tiles[t].pixels;
@@ -54,6 +54,31 @@ export function buildBgTiles(tiles) {
     put(base + 17, 8, 8);
   }
   return out;
+}
+
+// 4 blocks in the order the platformer engine DMAs into tile 7's VRAM slot.
+function encodeMetaTileBlocks(pixels) {
+  const out = new Uint8Array(128);
+  out.set(encodeTile8(pixels, 0, 0, 16), 0);
+  out.set(encodeTile8(pixels, 8, 0, 16), 32);
+  out.set(encodeTile8(pixels, 0, 8, 16), 64);
+  out.set(encodeTile8(pixels, 8, 8, 16), 96);
+  return out;
+}
+
+// Two animation frames for the Spikes tile: the painted frame is popped up;
+// the down frame compresses everything above the base into three short nubs.
+export function buildSpikeFrames(tiles) {
+  const tile = tiles[SPIKES_TILE];
+  const src = tile && tile.pixels ? tile.pixels : new Uint8Array(256);
+  const down = new Uint8Array(256);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const c = src[y * 16 + x] | 0;
+    if (!c) continue;
+    const dy = y >= 13 ? y : 10 + Math.floor(y * 3 / 13);
+    down[dy * 16 + x] = c;
+  }
+  return { up: encodeMetaTileBlocks(src), down: encodeMetaTileBlocks(down) };
 }
 
 export function buildSpriteTiles(sprites) {
@@ -159,7 +184,7 @@ export function buildTilemapPlatformer(level) {
   const out = new Uint8Array(cols * rows);
   for (let c = 0; c < cols; c++) {
     for (let r = 0; r < rows; r++) {
-      out[c * rows + r] = (level.tiles[r * cols + c] | 0) & 31;
+      out[c * rows + r] = (level.tiles[r * cols + c] | 0) & 63;
     }
   }
   return out;
@@ -187,10 +212,12 @@ export function buildCollision(project, level) {
     for (let r = 0; r < rows; r++) {
       const t = L.tiles[r * cols + c] | 0;
       const def = project.tiles[t] || {};
-      // Collision bits: 1 solid, 2 hazard, 4 coin block; bits 3-7 count the
-      // coins a coin block has left (the engine decrements them as it is hit).
+      // Collision bits: 1 solid, 2 hazard, 4 coin block; bits 3-6 count the
+      // coins a coin block has left; bit 7 marks animated Spikes (deadly only
+      // while popped up).
       const coinBlock = t === COIN_BLOCK_TILE ? (5 | (COIN_BLOCK_COINS << 3)) : 0;
-      out[c * rows + r] = coinBlock | (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
+      const spike = t === SPIKES_TILE ? 0x80 : 0;
+      out[c * rows + r] = spike | coinBlock | (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
     }
   }
   return out;

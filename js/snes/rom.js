@@ -4,7 +4,7 @@ import { assemble } from './assembler.js';
 import {
   buildBgTiles, buildSpriteTiles, buildFontTiles, buildTilemapPlatformer, buildTilemapShmup,
   buildCollision, buildPlatformerSpawns, buildPlatformerClouds, buildShmupWaves, encodePalette,
-  buildSpriteTileTable, planStageLayout, PLATFORMER_STAGE_STRIDE, SHMUP_STAGE_STRIDE,
+  buildSpikeFrames, buildSpriteTileTable, planStageLayout, PLATFORMER_STAGE_STRIDE, SHMUP_STAGE_STRIDE,
   PLATFORMER_OFF_COLLISION, PLATFORMER_OFF_SPAWNS, PLATFORMER_OFF_CLOUDS,
 } from './encode.js';
 import { MOVING_CLOUD_TILE } from '../art.js';
@@ -119,6 +119,7 @@ export function buildRom(project, { includeSource = false } = {}) {
     palBg: encodePalette(project.palettes.bg),
     palSpr: encodePalette(project.palettes.spr),
     sprTileTable: buildSpriteTileTable(),
+    spikeFrames: isPlatformer ? buildSpikeFrames(project.tiles) : null,
     stageDma,
     stageCount: stages.length,
     sfxEnabled,

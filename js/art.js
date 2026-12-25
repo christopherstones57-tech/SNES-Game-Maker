@@ -490,6 +490,11 @@ const BIG_CASTLE_TILE_DEFS = [
   'Castle Picture Top 1', 'Castle Picture Top 2', 'Castle Picture Top 3', 'Castle Picture Top 4', 'Castle Picture Top 5',
   'Castle Picture Bottom 1', 'Castle Picture Bottom 2', 'Castle Picture Bottom 3', 'Castle Picture Bottom 4', 'Castle Picture Bottom 5',
 ].map((name, i) => [name, false, false, () => tileBigCastle(i)]);
+// Ten blank, non-solid canvas tiles for players to draw their own scenery.
+function tileCustomBackground() { return blankPixels(0); }
+const CUSTOM_BG_TILE_DEFS = Array.from({ length: 10 }, (_, i) => [
+  `Custom Background ${i + 1}`, false, false, tileCustomBackground,
+]);
 
 export const PLATFORMER_TILE_DEFS = [
   ['Sky', false, false, tileSky],
@@ -515,10 +520,14 @@ export const PLATFORMER_TILE_DEFS = [
   ['Moving Cloud', false, false, tileMovingCloud],
   ['Coin Block', true, false, tileCoinBlock],
   ...BIG_CASTLE_TILE_DEFS,
+  ...CUSTOM_BG_TILE_DEFS,
 ];
+export const SPIKES_TILE = 7;
 export const MOVING_CLOUD_TILE = 20;
 export const COIN_BLOCK_TILE = 21;
 export const BIG_CASTLE_START_TILE = 22;
+export const CUSTOM_BG_START_TILE = 32;
+export const CUSTOM_BG_COUNT = 10;
 
 // ---------------------------------------------------------------------------
 // Shmup tiles (space palette indices 0-15)

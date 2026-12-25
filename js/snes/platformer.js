@@ -4,9 +4,27 @@ import {
   COMMON_DEFS, COMMON_INIT, COMMON_ROUTINES, COMMON_DATA,
   uploadVramSeq, uploadCgramSeq, buildInitTail, buildSfxRoutines, buildSfxData,
 } from './common.js';
-import { dataLines } from './encode.js';
+import { dataLines, metaTileTopLeft } from './encode.js';
+import { SPIKES_TILE } from '../art.js';
 
 export function buildPlatformerSource(project, asset) {
+  const spikeBase = metaTileTopLeft(SPIKES_TILE);
+  const spikeVram = [spikeBase, spikeBase + 1, spikeBase + 16, spikeBase + 17].map(t => t * 16);
+  const spikeUploadCode = [
+    { off: 0x00, vram: spikeVram[0] },
+    { off: 0x20, vram: spikeVram[1] },
+    { off: 0x40, vram: spikeVram[2] },
+    { off: 0x60, vram: spikeVram[3] },
+  ].map(({ off, vram }) => [
+    '  lda TMP_W0',
+    ...(off ? ['  clc', `  adc #$${off.toString(16).padStart(4, '0').toUpperCase()}`] : []),
+    '  sta DMA_SRC',
+    '  lda #$0020',
+    '  sta DMA_LEN',
+    `  lda #$${vram.toString(16).padStart(4, '0').toUpperCase()}`,
+    '  sta DMA_VRAM',
+    '  jsr upload_vram',
+  ].join('\n')).join('\n');
   const defs = `
 .equ BG1SC_VALUE $20
 .equ START_LIVES ${Math.max(1, Math.min(9, project.settings.lives | 0))}
@@ -59,6 +77,11 @@ export function buildPlatformerSource(project, asset) {
 .equ HERO_SHOOT $98
 .equ PL_FIRE_TMR $9A
 .equ HB_PTR     $9C
+.equ SPIKE_UP   $9E
+.equ SPIKE_TMR  $A0
+.equ SPIKE_PENDING $A2
+.equ SPIKE_DOWN_TIME 90
+.equ SPIKE_UP_TIME 90
 .equ TITLE_X    ${asset.centers.title}
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
@@ -288,12 +311,27 @@ sr_loop:
   ply
   rts
 
+; Copy the current Spikes animation frame into tile 7's four 8x8 VRAM slots.
+upload_spike_frame:
+  rep #$30
+  lda SPIKE_UP
+  beq usf_down
+  lda #spike_up_tiles
+  bra usf_src_ok
+usf_down:
+  lda #spike_down_tiles
+usf_src_ok:
+  sta TMP_W0
+${spikeUploadCode}
+  rep #$30
+  rts
+
 ; NMI vblank hook: slide the window by one column when the camera crosses a
 ; tile boundary, keeping the visible columns and plenty of look-ahead loaded.
 vblank_stream:
   rep #$30
   lda REBUILD_PHASE
-  beq vs_slide
+  beq vs_spike_frame
   cmp #$0001
   beq vs_flush_a
   cmp #$0003
@@ -309,6 +347,12 @@ vs_flush_b:
   lda #$0000
   sta REBUILD_PHASE
   rts
+vs_spike_frame:
+  lda SPIKE_PENDING
+  beq vs_slide
+  jsr upload_spike_frame
+  lda #$0000
+  sta SPIKE_PENDING
 vs_slide:
   lda CAM_X
   lsr a
@@ -744,6 +788,11 @@ pl_spawn_done:
   jsr stream_rebuild
   lda #$0000
   sta REBUILD_PHASE
+  sta SPIKE_UP
+  sta SPIKE_PENDING
+  lda #SPIKE_DOWN_TIME
+  sta SPIKE_TMR
+  jsr upload_spike_frame
   rts
 
 ; Configure a moving platform entity from its packed extra word:
@@ -2319,8 +2368,32 @@ gu_win:
 gu_done:
   rts
 
+; Cycle Spikes between retracted (safe to walk over) and popped up (deadly).
+update_spikes:
+  rep #$20
+  lda SPIKE_TMR
+  beq usp_toggle
+  dec a
+  sta SPIKE_TMR
+  rts
+usp_toggle:
+  lda SPIKE_UP
+  eor #$0001
+  sta SPIKE_UP
+  beq usp_to_down
+  lda #SPIKE_UP_TIME
+  bra usp_store_tmr
+usp_to_down:
+  lda #SPIKE_DOWN_TIME
+usp_store_tmr:
+  sta SPIKE_TMR
+  lda #$0001
+  sta SPIKE_PENDING
+  rts
+
 update_playing:
   rep #$30
+  jsr update_spikes
   jsr update_moving_platforms
   jsr update_hero_shooting
   ; horizontal intent (hold X to sprint faster)
@@ -2461,8 +2534,15 @@ up_check_hazard:
   lsr a
   sta TMP_ROW
   jsr get_collision
+  sta TMP_FLAG
   and #$0002
   beq up_after_hazard
+  lda TMP_FLAG
+  and #$0080
+  beq up_spike_hurt
+  lda SPIKE_UP
+  beq up_after_hazard
+up_spike_hurt:
   jsr hurt_player
 up_after_hazard:
   jsr update_camera
@@ -2870,9 +2950,9 @@ bo_end:
   // Tile id -> BG map word (character index + high-priority bit on solid/hazard
   // tiles so drifting clouds stay behind the terrain).
   const tileWords = [];
-  for (let i = 0; i < 32; i++) {
+  for (let i = 0; i < 64; i++) {
     const t = project.tiles[i];
-    const base = ((i >> 3) & 3) * 32 + (i & 7) * 2;
+    const base = metaTileTopLeft(i);
     const hi = (t && (t.solid || t.hazard)) ? 0x2000 : 0;
     tileWords.push('$' + (base | hi).toString(16).padStart(4, '0'));
   }
@@ -2894,6 +2974,8 @@ bo_end:
     'pal_bg:', ...dataLines(asset.palBg),
     'pal_spr:', ...dataLines(asset.palSpr),
     'bg_tiles:', ...dataLines(asset.bgTiles),
+    'spike_down_tiles:', ...dataLines(asset.spikeFrames.down),
+    'spike_up_tiles:', ...dataLines(asset.spikeFrames.up),
     'spr_tiles:', ...dataLines(asset.sprTiles),
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,

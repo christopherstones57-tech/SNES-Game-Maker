@@ -122,7 +122,7 @@ function getMarkerProps(L, idx, key) {
   return normalizePlatformerMarkerProps(key, raw) || { ...PLATFORMER_MARKER_DEFAULTS[key] };
 }
 function normalizeStage(rawStage, G, fallbackStage, type) {
-  const maxTile = type === 'platformer' ? 31 : 15;
+  const maxTile = type === 'platformer' ? 63 : 15;
   const maxEnt = type === 'platformer' ? 11 : 6;
   const src = rawStage && typeof rawStage === 'object' ? rawStage : null;
   let level;
@@ -1081,7 +1081,7 @@ function renderArtPanel() {
         <div class="art-card">
           <div class="panel-heading" style="margin-bottom:12px;align-items:flex-start">
             <div style="min-width:0">
-              <h3 style="margin:0 0 4px;color:var(--text);font-size:15px;letter-spacing:0;text-transform:none">${escapeHtml(selTitle)}</h3>
+              <h3 id="artSelTitle" style="margin:0 0 4px;color:var(--text);font-size:15px;letter-spacing:0;text-transform:none">${escapeHtml(selTitle)}</h3>
               <span class="hint small">${escapeHtml(selDesc)}</span>
             </div>
             <div class="row" style="flex:0 0 auto">
@@ -1100,6 +1100,11 @@ function renderArtPanel() {
           </div>
         </div>
         <div class="art-card" id="artProps">
+          ${kind === 'tiles' ? `
+            <div class="field" style="margin-bottom:10px">
+              <label for="tileName">Tile name</label>
+              <input class="input" id="tileName" maxlength="32" value="${escapeHtml(sel.name)}" placeholder="Tile name">
+            </div>` : ''}
           ${kind === 'tiles' ? (p.type === 'shmup' ? `
             <div class="panel-heading"><h3>Background tiles</h3><span class="badge cyan">Looping sky</span></div>
             <p class="hint" style="margin:8px 0 0">Space Shooter tiles are pure scenery: the starfield loops seamlessly in 256×256 blocks as the mission scrolls, and collisions are handled by enemy and bullet sprites.</p>
@@ -1108,7 +1113,7 @@ function renderArtPanel() {
             <div class="panel-heading"><h3>Tile properties</h3><span class="badge">${sel.solid ? 'Solid' : (sel.hazard ? 'Hazard' : 'Decorative')}</span></div>
             <div class="check-row"><span>Solid — blocks the hero and enemies</span><label class="switch"><input type="checkbox" id="tileSolid" ${sel.solid ? 'checked' : ''}><span class="switch-track"></span></label></div>
             <div class="check-row"><span>Hazard — costs a heart on contact</span><label class="switch"><input type="checkbox" id="tileHazard" ${sel.hazard ? 'checked' : ''}><span class="switch-track"></span></label></div>
-            <p class="hint small" style="margin:10px 0 0">Tiles are 16×16 pixels, 16 colours (SNES 4bpp) and can be freely repainted. The collision map updates automatically on export.</p>
+            <p class="hint small" style="margin:10px 0 0">Tiles are 16×16 pixels, 16 colours (SNES 4bpp) and can be freely repainted. Spikes animate on a 2-frame cycle: retracted (safe to walk over) and popped up (deadly). The collision map updates automatically on export.</p>
           `) : `
             <div class="panel-heading"><h3>Sprite role</h3><span class="badge cyan">16×16</span></div>
             <p class="hint" style="margin:8px 0 0">${escapeHtml(roleText)}</p>
@@ -1167,6 +1172,23 @@ function renderArtPanel() {
     afterPixelChange();
     toast('Artwork cleared');
   });
+  if (kind === 'tiles') {
+    const tileNameInput = $('#tileName');
+    tileNameInput.addEventListener('input', () => {
+      const p2 = current();
+      const v = (tileNameInput.value.trim() || `Tile ${ed.artIndex}`).slice(0, 32);
+      p2.tiles[ed.artIndex].name = v;
+      markDirty();
+      const title = $('#artSelTitle');
+      if (title) title.textContent = `Tile ${ed.artIndex} · ${v}`;
+      const item = document.querySelector(`.asset-item[data-asset="${ed.artIndex}"]`);
+      if (item) {
+        item.title = v;
+        const span = item.querySelector('span');
+        if (span) span.textContent = v;
+      }
+    });
+  }
   if (kind === 'tiles' && p.type === 'platformer') {
     $('#tileSolid').addEventListener('change', (e) => {
       const p2 = current(); p2.tiles[ed.artIndex].solid = e.target.checked;
@@ -1367,7 +1389,7 @@ function renderSettingsPanel() {
           <h3>Designer tips</h3>
           <div class="steps-list" style="margin-top:8px">
             ${isPlatformer
-              ? `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. Each platformer stage is 320 tiles (5120 px, 20 screens) wide, and the game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Hold X to run faster and jump slightly higher — leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Paint Hill and Far Hill tiles behind the stage for background scenery, and Moving Cloud blocks drift across the sky by themselves. The ten Castle Picture tiles (Top 1–5 and Bottom 1–5) connect side by side into one giant castle backdrop.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate. Collect a Blaster marker to arm the hero’s gun, then press Y to fire.</li></ul>`
+              ? `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. Each platformer stage is 320 tiles (5120 px, 20 screens) wide, and the game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 5 tiles high and 5 tiles across. Hold X to run faster and jump slightly higher — leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Paint Hill and Far Hill tiles behind the stage for background scenery, and Moving Cloud blocks drift across the sky by themselves. The ten Castle Picture tiles (Top 1–5 and Bottom 1–5) connect side by side into one giant castle backdrop. The ten Custom Background tiles are blank canvases you can paint in Art, rename and configure however you like.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate. Collect a Blaster marker to arm the hero’s gun, then press Y to fire.</li></ul>`
               : `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — each stage has its own starfield and enemy waves, played in order with Mission Complete between stages.</li><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Place the Boss marker on the last wave row — the mission can only be completed after the boss is destroyed.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>`}
           </div>
         </div>
