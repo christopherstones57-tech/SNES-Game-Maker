@@ -1,7 +1,7 @@
 // Binary encoders that turn the studio's editable art and levels into SNES data.
 
 import { FONT_ORDER, HEART_GLYPH, FONT_TILE_COUNT, glyphFor } from '../font.js';
-import { MOVING_CLOUD_TILE } from '../art.js';
+import { MOVING_CLOUD_TILE, COIN_BLOCK_TILE } from '../art.js';
 
 export const BG_TILES_WORDS = 0x0800;   // 128 tiles (4bpp) at VRAM $0000
 export const SPR_TILES_WORDS = 0x0400;  // 64 tiles (4bpp) at VRAM $4000
@@ -185,7 +185,9 @@ export function buildCollision(project, level) {
     for (let r = 0; r < rows; r++) {
       const t = L.tiles[r * cols + c] | 0;
       const def = project.tiles[t] || {};
-      out[c * rows + r] = (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
+      // Collision bits: 1 solid, 2 hazard, 4 coin block (solid and bumps out coins).
+      const coinBlock = t === COIN_BLOCK_TILE ? 5 : 0;
+      out[c * rows + r] = coinBlock | (def.solid ? 1 : 0) | (def.hazard ? 2 : 0);
     }
   }
   return out;

@@ -12,6 +12,7 @@ export function buildPlatformerSource(project, asset) {
 .equ START_LIVES ${Math.max(1, Math.min(9, project.settings.lives | 0))}
 .equ STAGE_COUNT ${asset.stageCount}
 .equ CLOUD_SPR_TILE ${asset.sprTileTable[9]}
+.equ COIN_SPR_TILE ${asset.sprTileTable[2]}
 .equ HERO_RUN1_TILE ${asset.sprTileTable[10]}
 .equ HERO_RUN2_TILE ${asset.sprTileTable[11]}
 .equ HERO_RUN3_TILE ${asset.sprTileTable[12]}
@@ -41,6 +42,7 @@ export function buildPlatformerSource(project, asset) {
 .equ STREAM_TMP $82
 .equ PROJ_BASE  $07C0
 .equ COL_BUF    $0840
+.equ POP_BASE   $0850
 .equ REBUILD_BUF $0900
 .equ CLOUD_BUF  $1F00
 .equ REBUILD_PHASE $84
@@ -628,6 +630,15 @@ pl_zero_proj:
   inx
   cpx #$0080
   bne pl_zero_proj
+  ; clear popped coins (8 slots x 8 bytes)
+  lda #$0000
+  ldx #$0000
+pl_zero_pop:
+  sta POP_BASE,x
+  inx
+  inx
+  cpx #$0040
+  bne pl_zero_pop
   ldy #$0000
   ldx #$0000
 pl_spawn_loop:
@@ -1335,6 +1346,9 @@ mpy_ceiling_edge:
   sta PL_VY
   rts
 mpy_bonk:
+  jsr get_collision
+  and #$0004            ; coin block?
+  sta TMP_FLAG
   lda TMP_ROW
   inc a
   asl a
@@ -1347,6 +1361,9 @@ mpy_bonk:
   sta PL_Y
   lda #$0000
   sta PL_VY
+  lda TMP_FLAG
+  beq mpy_done
+  jsr hit_coin_block
 mpy_done:
   rts
 
@@ -1800,6 +1817,79 @@ spj_free:
   plx
   rts
 
+; Knock a coin out of a Coin Block tile (TMP_COL/TMP_ROW) and award it.
+hit_coin_block:
+  rep #$30
+  ldy #$0000
+hcb_find:
+  lda POP_BASE+6,y
+  beq hcb_free
+  tya
+  clc
+  adc #$0008
+  tay
+  cpy #$0040
+  bne hcb_find
+  bra hcb_score
+hcb_free:
+  lda TMP_COL
+  asl a
+  asl a
+  asl a
+  asl a
+  sta POP_BASE,y          ; block x pixel
+  lda TMP_ROW
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  asl a
+  sec
+  sbc #$0040              ; start 8 px above the block (3-bit fixed point)
+  bcs hcb_y_ok
+  lda #$0000
+hcb_y_ok:
+  sta POP_BASE+2,y
+  lda #$FFE0              ; pop upward at 4 px/frame
+  sta POP_BASE+4,y
+  lda #$0022              ; 34 frames: arc up and back to the block top
+  sta POP_BASE+6,y
+hcb_score:
+  lda #$0010
+  jsr add_score
+  lda #SFX_COIN
+  jsr sfx_play
+  rts
+
+; Advance popped coins: rise, fall under gravity and vanish.
+update_pop_coins:
+  rep #$30
+  ldx #$0000
+upc_loop:
+  lda POP_BASE+6,x
+  beq upc_next
+  dec a
+  sta POP_BASE+6,x
+  beq upc_next
+  lda POP_BASE+2,x
+  clc
+  adc POP_BASE+4,x
+  sta POP_BASE+2,x
+  lda POP_BASE+4,x
+  clc
+  adc #$0002
+  sta POP_BASE+4,x
+upc_next:
+  inx
+  inx
+  inx
+  inx
+  cpx #$0040
+  bne upc_loop
+  rts
+
 ; Move turret projectiles, stop them on solid tiles and hurt the player on touch.
 update_projectiles:
   rep #$30
@@ -1935,6 +2025,7 @@ game_update:
   beq gu_no_inv
   dec PL_INV
 gu_no_inv:
+  jsr update_pop_coins
   lda GAME_STATE
   cmp #STATE_PLAY
   bne gu_other
@@ -2236,6 +2327,35 @@ dw_proj_next:
   tax
   cpx #$0080
   bne dw_proj_loop
+  ; popped coins from coin blocks (16x16 coin sprite)
+  ldx #$0000
+dw_pop_loop:
+  lda POP_BASE+6,x
+  beq dw_pop_next
+  lda POP_BASE,x
+  sec
+  sbc CAM_X
+  bmi dw_pop_next
+  cmp #$0100
+  bcs dw_pop_next
+  sta SPR_X
+  lda POP_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  sta SPR_Y
+  lda #COIN_SPR_TILE
+  sta SPR_TILE
+  lda #$0030            ; OAM priority 3
+  sta SPR_ATTR
+  jsr add_spr16
+dw_pop_next:
+  inx
+  inx
+  inx
+  inx
+  cpx #$0040
+  bne dw_pop_loop
   rts
 
 ; Drift the placed Moving Cloud blocks across the sky as background sprites.

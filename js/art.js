@@ -342,6 +342,24 @@ function tileMovingCloud() {
   row(p, 6, 0, 3, 11); row(p, 10, 1, 3, 2); px(p, 9, 7, 2); px(p, 10, 7, 2);
   return p;
 }
+// Solid gold block embossed with a coin; bumped from below to knock coins out.
+function tileCoinBlock() {
+  const p = blankPixels(13);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (x === 0 || y === 0 || x === 15 || y === 15) px(p, x, y, 15);
+    else if (x === 1 || y === 1) px(p, x, y, 1);
+    else if (x === 14 || y === 14) px(p, x, y, 8);
+    else if (x === 2 || y === 2) px(p, x, y, 8);
+  }
+  // embossed coin: ring, bright rim and slot
+  ellipse(p, 8, 8, 4.6, 5.2, 8);
+  ellipse(p, 8, 8, 3.4, 4, 13);
+  rect(p, 7, 5, 2, 6, 1);
+  px(p, 6, 6, 1); px(p, 6, 5, 1);
+  // corner rivets
+  px(p, 3, 3, 1); px(p, 12, 3, 1); px(p, 3, 12, 1); px(p, 12, 12, 1);
+  return p;
+}
 
 export const PLATFORMER_TILE_DEFS = [
   ['Sky', false, false, tileSky],
@@ -365,8 +383,10 @@ export const PLATFORMER_TILE_DEFS = [
   ['Far Hill Top', false, false, tileFarHillTop],
   ['Far Hill', false, false, tileFarHill],
   ['Moving Cloud', false, false, tileMovingCloud],
+  ['Coin Block', true, false, tileCoinBlock],
 ];
 export const MOVING_CLOUD_TILE = 20;
+export const COIN_BLOCK_TILE = 21;
 
 // ---------------------------------------------------------------------------
 // Shmup tiles (space palette indices 0-15)
@@ -1143,6 +1163,8 @@ function secFlat(L, base, th, place, d) {
   place(base + 18, 12, 3);
   place(base + 36, 12, d >= 8 ? 2 : 1);
   place(base + 50, 12, d >= 12 ? 2 : 1);
+  putTile(L, base + 24, 8, COIN_BLOCK_TILE);
+  putTile(L, base + 25, 8, COIN_BLOCK_TILE);
 }
 function secPits(L, base, th, place, d, w) {
   fillGround(L, base, th);
