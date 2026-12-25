@@ -75,9 +75,14 @@ function getSamples() {
   if (!samples) samples = { platformer: createProject('platformer'), shmup: createProject('shmup') };
   return samples;
 }
-function startTestPlay(project) {
+function startTestPlay(project, startStage = 0) {
   try {
-    openEmulatorModal(buildRom(project));
+    const last = Math.max(0, project.levels.length - 1);
+    const idx = clamp(startStage | 0, 0, last);
+    const testProject = idx > 0 ? { ...project, levels: project.levels.slice(idx) } : project;
+    const built = buildRom(testProject);
+    if (idx > 0) built.testLabel = `Stage ${idx + 1}`;
+    openEmulatorModal(built);
   } catch (e) {
     toast(`Could not build the test ROM: ${e.message}`);
   }
@@ -449,7 +454,7 @@ function renderEditor() {
   </div>`;
 
   $('#btnBack').addEventListener('click', () => { ed.stopMusic?.(); persistNow(); renderHome(); });
-  $('#btnTopPlay').addEventListener('click', () => { ed.stopMusic?.(); startTestPlay(p); });
+  $('#btnTopPlay').addEventListener('click', () => { ed.stopMusic?.(); startTestPlay(p, stageIndex(p)); });
   const nameInput = $('#projectNameTop');
   nameInput.addEventListener('input', () => {
     const v = nameInput.value.trim() || 'Untitled Game';
@@ -553,6 +558,14 @@ function renderDesignPanel() {
   $('#btnStageRight').addEventListener('click', () => moveStage(1));
   const clearBtn = $('#btnClearLevel');
   if (clearBtn) clearBtn.addEventListener('click', clearLevel);
+  const topPlayBtn = $('#btnTopPlay');
+  if (topPlayBtn) {
+    const label = `Test Stage ${si + 1}`;
+    topPlayBtn.title = `Test play Stage ${si + 1}`;
+    topPlayBtn.setAttribute('aria-label', `Test play Stage ${si + 1}`);
+    const labelEl = topPlayBtn.querySelector('.topbar-play-label');
+    if (labelEl) labelEl.textContent = label;
+  }
   $('#btnDelStage').addEventListener('click', deleteStage);
   $('#btnUndo').addEventListener('click', undoLevel);
   $('#btnRedo').addEventListener('click', redoLevel);
@@ -1688,7 +1701,7 @@ function openEmulatorModal(built) {
   wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="In-browser SNES emulator">
     <div class="modal-head">
       <span class="badge green">Test</span>
-      <h3>${escapeHtml(built.info.displayTitle)} — test</h3>
+      <h3>${escapeHtml(built.info.displayTitle)} — ${built.testLabel ? `${escapeHtml(built.testLabel)} test` : 'test'}</h3>
       <button class="btn btn-sm" id="btnCloseEmu">Close</button>
     </div>
     <div class="modal-body">

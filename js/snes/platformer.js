@@ -322,6 +322,10 @@ usf_down:
   lda #spike_down_tiles
 usf_src_ok:
   sta TMP_W0
+  sep #$20
+  lda #$00            ; spike frame tables live in bank 0, not the stage bank
+  sta DMA_SRC+2
+  rep #$30
 ${spikeUploadCode}
   rep #$30
   rts
