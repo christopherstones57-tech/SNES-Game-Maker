@@ -130,7 +130,7 @@ function normalizeStage(rawStage, G, fallbackStage, type) {
     level = {
       cols: G.cols, rows: G.rows,
       tiles: src.tiles.map(v => clamp(v | 0, 0, maxTile)),
-      entities: src.entities.map(v => clamp(v | 0, 0, 9)),
+      entities: src.entities.map(v => clamp(v | 0, 0, 10)),
     };
     propSource = src.entityProps || null;
   } else if (src && Array.isArray(src.tiles) && Array.isArray(src.entities)
@@ -146,7 +146,7 @@ function normalizeStage(rawStage, G, fallbackStage, type) {
     const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
     for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
       level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, maxTile);
-      level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
+      level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 10);
     }
     if (src.entityProps && typeof src.entityProps === 'object') {
       propSource = {};
@@ -170,7 +170,7 @@ function normalizeStage(rawStage, G, fallbackStage, type) {
       const mc = Math.min(src.cols, G.cols), mr = Math.min(src.rows, G.rows);
       for (let r = 0; r < mr; r++) for (let c = 0; c < mc; c++) {
         level.tiles[r * G.cols + c] = clamp(src.tiles[r * src.cols + c] | 0, 0, maxTile);
-        if (Array.isArray(src.entities)) level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 9);
+        if (Array.isArray(src.entities)) level.entities[r * G.cols + c] = clamp(src.entities[r * src.cols + c] | 0, 0, 10);
       }
       if (src.entityProps) propSource = src.entityProps;
     }
@@ -835,6 +835,7 @@ const ENTITY_HINTS = {
   platform: 'Shuttles between two points. Select it to edit path, distance and speed in the inspector.',
   spring: 'Bounces the hero upward when landed on. Select it to edit bounce power in the inspector.',
   turret: 'Stationary cannon that fires slow projectiles. Select it to edit facing and fire rate in the inspector.',
+  checkpoint: 'Touch to light it up and set your respawn point for this stage. Only the most recently reached checkpoint stays active.',
   scout: 'Flies straight down. One hit, 100 points.',
   weaver: 'Zig-zags across the lane. One hit, 150 points.',
   tank: 'Armoured gunship. Five hits, fires aimed shots, 300 points.',
@@ -986,7 +987,7 @@ function renderBrushPanel() {
 // Art tab — pixel editor
 // ---------------------------------------------------------------------------
 const SPRITE_ROLES = {
-  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.', 'Drifting cloud drawn for Moving Cloud tiles.', 'Hero run animation frame 1 of 3 — played while running on the ground.', 'Hero run animation frame 2 of 3.', 'Hero run animation frame 3 of 3.'],
+  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.', 'Drifting cloud drawn for Moving Cloud tiles.', 'Hero run animation frame 1 of 3 — played while running on the ground.', 'Hero run animation frame 2 of 3.', 'Hero run animation frame 3 of 3.', 'Checkpoint flag before the hero reaches it.', 'Checkpoint flag lit after the hero reaches it — the respawn point.'],
   shmup: ['Your star fighter. Moves with the D-pad.', 'Straight-flying enemy (100 pts).', 'Zig-zagging enemy (150 pts).', 'Armoured gunship that fires aimed shots (300 pts).', 'Collect for an extra heart (+500 pts).', 'Tough drifting rock (50 pts).', 'The boss core — centre of the multi-part boss (5000 pts).', 'The boss’s armoured wings, mirrored on each side.', 'The boss’s lower cannon pods.'],
 };
 

@@ -915,6 +915,33 @@ function sprCloud() {
   px(p, 9, 7, 2); px(p, 10, 7, 2);
   return p;
 }
+// Checkpoint flag, unclaimed: muted grey checker so it reads as "off".
+function sprCheckpoint() {
+  const p = blankPixels(0);
+  rect(p, 3, 1, 2, 13, 2); rect(p, 3, 1, 1, 13, 4);
+  rect(p, 1, 14, 6, 2, 4); row(p, 14, 2, 5, 3);
+  px(p, 3, 0, 3); px(p, 4, 0, 4);
+  for (let y = 2; y <= 8; y++) {
+    const right = 11 - Math.max(0, y - 6);
+    for (let x = 5; x <= right; x++) px(p, x, y, ((x + y) & 1) ? 3 : 4);
+  }
+  outline(p, 5);
+  return p;
+}
+// Checkpoint flag, claimed: bright checkered flag, gold cap and green base.
+function sprCheckpointLit() {
+  const p = blankPixels(0);
+  rect(p, 3, 1, 2, 13, 1); rect(p, 3, 2, 1, 12, 2);
+  rect(p, 1, 14, 6, 2, 14); row(p, 15, 2, 5, 13);
+  rect(p, 2, 0, 4, 2, 6); px(p, 3, 0, 7); px(p, 4, 1, 7);
+  for (let y = 2; y <= 8; y++) {
+    const right = 11 - Math.max(0, y - 6);
+    for (let x = 5; x <= right; x++) px(p, x, y, ((x + y) & 1) ? 1 : 4);
+  }
+  px(p, 12, 2, 6); px(p, 13, 3, 6); px(p, 12, 4, 7);
+  outline(p, 5);
+  return p;
+}
 
 const PLATFORMER_SPRITE_DEFS = [
   ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
@@ -922,6 +949,7 @@ const PLATFORMER_SPRITE_DEFS = [
   ['Moving Platform', sprPlatform], ['Spring', sprSpring], ['Turret', sprTurret],
   ['Cloud Sprite', sprCloud],
   ['Hero Run 1', sprHeroRun1], ['Hero Run 2', sprHeroRun2], ['Hero Run 3', sprHeroRun3],
+  ['Checkpoint', sprCheckpoint], ['Checkpoint Lit', sprCheckpointLit],
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
@@ -939,6 +967,7 @@ export const PLATFORMER_ENTITIES = [
   { id: 7, key: 'platform', name: 'Moving Platform', sprite: 6 },
   { id: 8, key: 'spring', name: 'Spring', sprite: 7 },
   { id: 9, key: 'turret', name: 'Turret', sprite: 8 },
+  { id: 10, key: 'checkpoint', name: 'Checkpoint', sprite: 13 },
 ];
 export const SHMUP_ENTITIES = [
   { id: 1, key: 'scout', name: 'Scout', sprite: 1 },
@@ -1283,8 +1312,9 @@ function buildPlatformerStageInto(L, index) {
   }
   secFinish(L, 256, th, place, d);
   addPlatformerBackdrop(L, d);
-  putEntity(L, 2, 12, 6);   // Start
-  putEntity(L, 317, 12, 5); // Goal near the far right edge
+  putEntity(L, 2, 12, 6);     // Start
+  putEntity(L, 160, 12, 10);  // Checkpoint half-way through the stage
+  putEntity(L, 317, 12, 5);   // Goal near the far right edge
 }
 
 function buildShmupDemo(L) {

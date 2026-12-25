@@ -15,6 +15,7 @@ export function buildPlatformerSource(project, asset) {
 .equ HERO_RUN1_TILE ${asset.sprTileTable[10]}
 .equ HERO_RUN2_TILE ${asset.sprTileTable[11]}
 .equ HERO_RUN3_TILE ${asset.sprTileTable[12]}
+.equ CHECKPOINT_LIT_TILE ${asset.sprTileTable[14]}
 
 ; ---- Platformer direct page vars ----
 .equ PL_X       $50
@@ -50,6 +51,8 @@ export function buildPlatformerSource(project, asset) {
 .equ RBD_CNT    $8E
 .equ PL_ANIM_FRM $90
 .equ PL_ANIM_TMR $92
+.equ RESP_X     $94
+.equ RESP_Y     $96
 .equ TITLE_X    ${asset.centers.title}
 .equ PROMPT_X   ${asset.centers.prompt}
 .equ WIN_X      ${asset.centers.win}
@@ -695,6 +698,10 @@ pl_spawn_next:
   tay
   brl pl_spawn_loop
 pl_spawn_done:
+  lda START_X
+  sta RESP_X
+  lda START_Y
+  sta RESP_Y
   lda START_X
   sta PL_X
   lda START_Y
@@ -1364,9 +1371,9 @@ hurt_player:
 hp_respawn:
   lda #$005A
   sta PL_INV
-  lda START_X
+  lda RESP_X
   sta PL_X
-  lda START_Y
+  lda RESP_Y
   sta PL_Y
   lda #$0000
   sta PL_VX
@@ -1547,8 +1554,12 @@ uoe_chk8:
   brl uoe_spring
 uoe_chk9:
   cmp #$0009
-  bne uoe_chk3
+  bne uoe_chk10
   brl uoe_turret
+uoe_chk10:
+  cmp #$000A
+  bne uoe_chk3
+  brl uoe_checkpoint
 uoe_chk3:
   cmp #$0003
   beq uoe_collect
@@ -1687,6 +1698,38 @@ uoe_turret_no_fire:
   beq uoe_turret_done
   jsr hurt_player
 uoe_turret_done:
+  rts
+uoe_checkpoint:
+  rep #$30
+  lda ENT_BASE+12,x
+  bne uoe_cp_done
+  jsr ent_touch_player
+  beq uoe_cp_done
+  ; claim it: clear every checkpoint, then light this one as the respawn point
+  ldy #$0000
+uoe_cp_clear:
+  lda ENT_BASE,y
+  and #$00FF
+  cmp #$000A
+  bne uoe_cp_clear_next
+  lda #$0000
+  sta ENT_BASE+12,y
+uoe_cp_clear_next:
+  tya
+  clc
+  adc #$0010
+  tay
+  cpy #$0200
+  bne uoe_cp_clear
+  ldx ENT_OFF
+  lda #$0001
+  sta ENT_BASE+12,x
+  lda ENT_BASE+2,x
+  sta RESP_X
+  lda ENT_BASE+4,x
+  sta RESP_Y
+uoe_cp_done:
+  ldx ENT_OFF
   rts
 
 ; Fire a slow projectile from turret entity X according to its facing config.
@@ -2137,12 +2180,22 @@ dw_ent_loop:
   lda ENT_BASE,x
   and #$00FF
   cmp #$0009
-  bne dw_ent_attr_ready
+  bne dw_ent_chk_cp
   lda ENT_BASE+14,x
   and #$0003
   bne dw_ent_attr_ready
   lda #$0070            ; left-facing turret
   sta SPR_ATTR
+  bra dw_ent_attr_ready
+dw_ent_chk_cp:
+  cmp #$000A
+  bne dw_ent_attr_ready
+  lda ENT_BASE+12,x
+  beq dw_ent_attr_ready
+  sep #$20
+  lda #CHECKPOINT_LIT_TILE
+  sta SPR_TILE
+  rep #$20
 dw_ent_attr_ready:
   jsr add_spr16
   rep #$20
@@ -2388,7 +2441,7 @@ bo_end:
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
-    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08',
+    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D',
     'tile_word_tbl:', '  .word ' + tileWords.join(','),
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,

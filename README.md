@@ -49,7 +49,8 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - **Hero animation:** a three-frame run cycle (**Hero Run 1–3**, paintable in the Art tab) plays while the hero runs on the ground; standing and airborne poses use the idle **Hero** frame.
 - Patrol enemies (Slime 100 pts, Spiker 200 pts) turn at walls and ledges. Stomp them by falling onto them; walking into them costs a heart.
 - Coins (+10), hearts (+1 heart), hazards (spikes/lava) and a Goal Flag (+1000, clears the stage).
-- Up to 31 markers (Start, Goal, enemies, collectibles, moving platforms, springs and turrets), 32 active entity slots.
+- Up to 31 markers (Start, Goal, Checkpoints, enemies, collectibles, moving platforms, springs and turrets), 32 active entity slots.
+- **Checkpoints:** Paint a Checkpoint marker in Design; touching it lights the flag and stores it as the hero's respawn point for the rest of the stage, so losing a heart restarts there instead of at Start. Only the most recently reached checkpoint stays lit, and checkpoints reset when the stage loads.
 - **Moving platforms, springs and turrets:** Paint their markers in Design, then tap **Inspect** (or paint a new marker) to edit its behaviour in the Inspector: moving platforms shuttle horizontally or vertically with selectable distance and speed; springs launch the hero upward with Low, Medium or High bounce; stationary turrets fire slow projectiles Left, Right or Both at Slow, Normal or Fast rate.
 - **Background tiles:** Hill Top, Hill, Far Hill Top and Far Hill paint non-solid scenery behind the action. **Moving Cloud** blocks are lifted into a table at export and drift across the sky as background sprites, behind the terrain and hero.
 - Tile properties: **Solid** blocks movement, **Hazard** costs a heart.
