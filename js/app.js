@@ -510,13 +510,16 @@ function renderDesignPanel() {
       </div>
     </div>
     <div class="design-body">
-      <div class="level-stage" id="levelStage">
-        <div class="level-canvas-wrap"><canvas id="levelCanvas" aria-label="Level designer"></canvas></div>
-        <div class="level-overlay-hint">
-          ${isPlatformer
-            ? '<span><kbd>Tap</kbd> paint one cell</span><span><kbd>Drag</kbd> paint a run (mouse / pen)</span><span><kbd>Swipe</kbd> scroll the stage</span><span><kbd>Inspect</kbd> edit marker behaviour</span><span><kbd>Erase</kbd> removes marker + terrain</span>'
-            : '<span><kbd>Tap / drag</kbd> paint cells</span><span><kbd>Rows = time</kbd> enemies spawn as the mission scrolls</span><span><kbd>Erase</kbd> clears a cell</span>'}
+      <div class="level-preview">
+        <div class="level-stage" id="levelStage">
+          <div class="level-canvas-wrap"><canvas id="levelCanvas" aria-label="Level designer"></canvas></div>
+          <div class="level-overlay-hint">
+            ${isPlatformer
+              ? '<span><kbd>Tap</kbd> paint one cell</span><span><kbd>Drag</kbd> paint a run (mouse / pen)</span><span><kbd>Swipe</kbd> scroll the stage</span><span><kbd>Inspect</kbd> edit marker behaviour</span><span><kbd>Erase</kbd> removes marker + terrain</span>'
+              : '<span><kbd>Tap / drag</kbd> paint cells</span><span><kbd>Rows = time</kbd> enemies spawn as the mission scrolls</span><span><kbd>Erase</kbd> clears a cell</span>'}
+          </div>
         </div>
+        <div class="level-counter" id="markerCount" aria-live="polite" title="Markers placed in this stage — studio only, not part of the exported ROM"></div>
       </div>
       <aside class="brush-panel" id="brushPanel"></aside>
     </div>
@@ -761,9 +764,23 @@ function bindLevelCanvas(canvas) {
   canvas.addEventListener('pointercancel', end);
 }
 
+function updateMarkerCounter() {
+  const el = document.getElementById('markerCount');
+  if (!el) return;
+  const p = current();
+  const L = activeLevel(p);
+  let count = 0;
+  for (let i = 0; i < L.entities.length; i++) if (L.entities[i]) count++;
+  const limit = p.type === 'shmup' ? 48 : 63;
+  const label = p.type === 'shmup' ? 'Wave markers' : 'Markers';
+  el.classList.toggle('over', count > limit);
+  el.innerHTML = `<span>${label}</span><strong>${count}</strong><span>/ ${limit}</span>`;
+}
+
 function drawLevelCanvas() {
   const p = current(); const canvas = document.getElementById('levelCanvas'); if (!canvas) return;
   const L = activeLevel(p); const z = ed.zoom;
+  updateMarkerCounter();
   const W = L.cols * z, H = L.rows * z;
   if (canvas.width !== W) canvas.width = W;
   if (canvas.height !== H) canvas.height = H;
