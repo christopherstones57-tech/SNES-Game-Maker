@@ -56,6 +56,7 @@ export const COMMON_DEFS = `
 .equ EB_BASE    $0740
 .equ STAGE_WORK $0900
 .equ STAGE_COLL $0B00
+.equ NMI_ACTIVE $01F0  ; nonzero while the NMI handler is running
 
 ; ---- Controller bits ----
 .equ PAD_B      $8000
@@ -144,6 +145,7 @@ reset:
   sta $420D
   rep #$30
   lda #$0000
+  sta NMI_ACTIVE
   tcd
   sep #$20
   lda #$11
@@ -280,19 +282,29 @@ irq:
   rti
 
 nmi:
-  rep #$10
+  rep #$30
+  pha                  ; preserve A: a second NMI may arrive while this handler runs
   sep #$20
   lda #$00
   pha
   plb
   lda $4210            ; acknowledge NMI
+  lda NMI_ACTIVE
+  bne nmi_nested
+  lda #$01
+  sta NMI_ACTIVE
   jsr nmi_upload
   jsr read_pad
   rep #$20
   jsr sfx_tick
   jsr game_update
   jsr build_oam
+  sep #$20
+  lda #$00
+  sta NMI_ACTIVE
+nmi_nested:
   rep #$30
+  pla
   rti
 
 nmi_upload:
@@ -543,9 +555,6 @@ add_score:
   rep #$20
   sta TMP_ADD
   sep #$20
-  lda $4200
-  and #$7F
-  sta $4200            ; mask NMI so no handler runs with decimal mode still set
   sed
   clc
   lda SCORE_B+2
@@ -558,9 +567,6 @@ add_score:
   adc #$00
   sta SCORE_B
   cld
-  lda $4200
-  ora #$80
-  sta $4200
   rep #$20
   rts
 
