@@ -426,7 +426,7 @@ button { cursor: pointer; touch-action: manipulation; }
   -webkit-appearance: none; appearance: none; outline: none;
   touch-action: none; box-shadow: 0 3px 0 rgba(0, 0, 0, .3);
 }
-.tc-face { position: relative; width: 136px; height: 136px; flex: 0 0 auto; }
+.tc-face { position: relative; width: 136px; height: 136px; flex: 0 0 auto; touch-action: none; }
 .tc-face-btn {
   position: absolute; width: 48px; height: 48px; padding: 0; border-radius: 50%;
   display: grid; place-items: center; border: 1px solid #4d5a9e; background: #232b58;
@@ -443,19 +443,20 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 @media (max-width: 760px), (max-height: 560px) {
   .modal-backdrop.touch-play-backdrop { padding: 0; }
-  .modal.touch-play { width: 100%; height: 100dvh; max-height: none; border-radius: 0; border-left: 0; border-right: 0; }
+  .modal.touch-play { width: 100%; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; border-left: 0; border-right: 0; }
   .modal.touch-play .modal-head { padding-top: calc(9px + env(safe-area-inset-top)); }
   .modal.touch-play .modal-foot { padding-bottom: calc(9px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 760px) {
-  .modal.touch-play .modal-foot > span:first-child { display: none; }
+  .modal.touch-play .modal-foot { display: none; }
+  .modal.touch-play .touch-controls { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
 @media (max-height: 560px) and (orientation: landscape) {
   .modal.touch-play .modal-foot { display: none; }
   .modal.touch-play .modal-head { padding-top: 6px; padding-bottom: 6px; }
   .touch-controls {
-    height: 108px; overflow: hidden;
-    padding: 4px calc(18px + env(safe-area-inset-right)) 4px calc(18px + env(safe-area-inset-left));
+    height: calc(116px + env(safe-area-inset-bottom)); overflow: hidden;
+    padding: 4px calc(18px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
   }
   .tc-dpad, .tc-face { transform: scale(.78); }
   .tc-dpad { transform-origin: left center; }

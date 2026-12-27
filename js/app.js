@@ -1777,7 +1777,7 @@ function buildEmulatorDoc(built, gameUrl, touchMode = false) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>${escapeHtml(title)} — SNES</title>
-<style>html,body{margin:0;width:100%;height:100%;background:#05060f;overflow:hidden}#game{width:100%;height:100%}</style>
+<style>html,body{margin:0;width:100%;height:100%;background:#05060f;overflow:hidden}#game{width:100%;height:100%}${touchMode ? '#game .ejs_virtualGamepad_parent{display:none !important}' : ''}</style>
 </head><body><div id="game"></div>
 <script>
 (function () {
@@ -1807,16 +1807,32 @@ function buildEmulatorDoc(built, gameUrl, touchMode = false) {
   window.EJS_Buttons = { fullscreen: false };` : ''}
   window.EJS_ready = function () {
     ${touchMode ? `try {
-      if (window.EJS_emulator && window.EJS_emulator.frontend) {
-        window.EJS_emulator.frontend.showVirtualGamepad = function () {
-          this.virtualGamepad.style.display = 'none';
-          this.virtualGamepad.style.pointerEvents = 'none';
-        };
+      var eu = window.EJS_emulator;
+      if (eu) {
+        if (eu.frontend) {
+          eu.frontend.showVirtualGamepad = function () {
+            if (this.virtualGamepad) {
+              this.virtualGamepad.style.display = 'none';
+              this.virtualGamepad.style.pointerEvents = 'none';
+            }
+          };
+        }
+        if (eu.virtualGamepad) {
+          eu.virtualGamepad.style.display = 'none';
+          eu.virtualGamepad.style.pointerEvents = 'none';
+        }
       }
     } catch (e) {}` : ''}
     post('sgm-emulator-ready');
   };
   window.EJS_onGameStart = function () {
+    ${touchMode ? `try {
+      var emu = window.EJS_emulator;
+      if (emu && emu.virtualGamepad) {
+        emu.virtualGamepad.style.display = 'none';
+        emu.virtualGamepad.style.pointerEvents = 'none';
+      }
+    } catch (e) {}` : ''}
     if (window.__sgmFlushInput) window.__sgmFlushInput();
     post('sgm-emulator-started');
   };
@@ -2005,9 +2021,7 @@ function openEmulatorModal(built) {
       if (frame.contentWindow) frame.contentWindow.postMessage({ type: 'sgm-input', button: key, value: down ? 1 : 0 }, '*');
     } catch (e) {}
   };
-  emulatorTouchRelease = () => {
-    for (const key of Array.from(touchHeld)) sendTouchInput(key, false);
-  };
+  let touchResetUi = () => {};
   const touchPad = wrap.querySelector('#emuTouch');
   if (touchPad) {
     const dpad = touchPad.querySelector('#tcDpad');
@@ -2024,12 +2038,11 @@ function openEmulatorModal(built) {
       sendTouchInput(7, next.right);
     };
     const clearDpad = () => applyDpad({ up: false, down: false, left: false, right: false });
-    let dpadPointer = null;
-    const trackDpad = (e) => {
+    const trackDpadAt = (clientX, clientY) => {
       const rect = dpad.getBoundingClientRect();
       const radius = Math.max(1, Math.min(rect.width, rect.height) / 2);
-      const nx = (e.clientX - (rect.left + rect.width / 2)) / radius;
-      const ny = (e.clientY - (rect.top + rect.height / 2)) / radius;
+      const nx = (clientX - (rect.left + rect.width / 2)) / radius;
+      const ny = (clientY - (rect.top + rect.height / 2)) / radius;
       const center = Math.hypot(nx, ny) < 0.2;
       const t = 0.26;
       applyDpad({
@@ -2039,28 +2052,64 @@ function openEmulatorModal(built) {
         right: !center && nx > t,
       });
     };
-    const endDpad = (e) => {
+    // Touch events track each finger by its identifier, so holding the D-pad
+    // while pressing run, jump and fire all at once works reliably.
+    let dpadTouchId = null;
+    const touchById = (list, id) => {
+      for (let i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
+      return null;
+    };
+    dpad.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (dpadTouchId !== null) return;
+      const touch = e.changedTouches[0];
+      if (!touch) return;
+      dpadTouchId = touch.identifier;
+      trackDpadAt(touch.clientX, touch.clientY);
+    }, { passive: false });
+    dpad.addEventListener('touchmove', (e) => {
+      if (dpadTouchId === null) return;
+      const touch = touchById(e.touches, dpadTouchId) || touchById(e.changedTouches, dpadTouchId);
+      if (!touch) return;
+      e.preventDefault();
+      trackDpadAt(touch.clientX, touch.clientY);
+    }, { passive: false });
+    const endDpadTouch = (e) => {
+      if (dpadTouchId === null || !touchById(e.changedTouches, dpadTouchId)) return;
+      dpadTouchId = null;
+      clearDpad();
+    };
+    dpad.addEventListener('touchend', endDpadTouch, { passive: false });
+    dpad.addEventListener('touchcancel', endDpadTouch, { passive: false });
+
+    // Mouse and pen input use pointer events (touch is handled above).
+    let dpadPointer = null;
+    const endDpadPointer = (e) => {
       if (e.pointerId !== dpadPointer) return;
       dpadPointer = null;
       clearDpad();
     };
     dpad.addEventListener('pointerdown', (e) => {
-      if (dpadPointer !== null) return;
+      if (e.pointerType === 'touch' || dpadPointer !== null) return;
       e.preventDefault();
       dpadPointer = e.pointerId;
       try { dpad.setPointerCapture(e.pointerId); } catch (err) {}
-      trackDpad(e);
+      trackDpadAt(e.clientX, e.clientY);
     });
     dpad.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== dpadPointer) return;
+      if (e.pointerType === 'touch' || e.pointerId !== dpadPointer) return;
       e.preventDefault();
-      trackDpad(e);
+      trackDpadAt(e.clientX, e.clientY);
     });
-    dpad.addEventListener('pointerup', endDpad);
-    dpad.addEventListener('pointercancel', endDpad);
-    dpad.addEventListener('lostpointercapture', endDpad);
+    dpad.addEventListener('pointerup', endDpadPointer);
+    dpad.addEventListener('pointercancel', endDpadPointer);
+    dpad.addEventListener('lostpointercapture', endDpadPointer);
+
+    const resets = [];
     touchPad.querySelectorAll('[data-tc-btn]').forEach(btn => {
       const code = Number(btn.dataset.tcBtn) | 0;
+      const activeTouches = new Set();
+      let pointerDown = false;
       const press = () => {
         btn.classList.add('pressed');
         sendTouchInput(code, true);
@@ -2069,17 +2118,58 @@ function openEmulatorModal(built) {
         btn.classList.remove('pressed');
         sendTouchInput(code, false);
       };
-      btn.addEventListener('pointerdown', (e) => {
+      btn.addEventListener('touchstart', (e) => {
         e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) activeTouches.add(e.changedTouches[i].identifier);
+        if (activeTouches.size) press();
+      }, { passive: false });
+      const endTouch = (e) => {
+        let ended = false;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (activeTouches.delete(e.changedTouches[i].identifier)) ended = true;
+        }
+        if (ended && !activeTouches.size && !pointerDown) release();
+      };
+      btn.addEventListener('touchend', endTouch, { passive: false });
+      btn.addEventListener('touchcancel', endTouch, { passive: false });
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return;
+        e.preventDefault();
+        pointerDown = true;
         try { btn.setPointerCapture(e.pointerId); } catch (err) {}
         press();
       });
-      btn.addEventListener('pointerup', release);
-      btn.addEventListener('pointercancel', release);
-      btn.addEventListener('lostpointercapture', release);
+      const endPointer = (e) => {
+        if (e.pointerType === 'touch' || !pointerDown) return;
+        pointerDown = false;
+        if (!activeTouches.size) release();
+      };
+      btn.addEventListener('pointerup', endPointer);
+      btn.addEventListener('pointercancel', endPointer);
+      btn.addEventListener('lostpointercapture', endPointer);
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
+      resets.push(() => {
+        activeTouches.clear();
+        pointerDown = false;
+        btn.classList.remove('pressed');
+      });
     });
+
+    // Stop iOS from scrolling or zooming the page while the pad is in use.
+    touchPad.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    touchPad.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+    touchResetUi = () => {
+      dpadTouchId = null;
+      dpadPointer = null;
+      clearDpad();
+      for (const reset of resets) reset();
+    };
   }
+  emulatorTouchRelease = () => {
+    for (const key of Array.from(touchHeld)) sendTouchInput(key, false);
+    touchResetUi();
+  };
   const onTouchBlur = () => { if (emulatorTouchRelease) emulatorTouchRelease(); };
   window.addEventListener('blur', onTouchBlur);
   emulatorPadListeners.push(['blur', onTouchBlur]);

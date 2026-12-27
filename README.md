@@ -16,12 +16,12 @@ Saved games live in `localStorage`. Edits are saved automatically.
 
 ### Playing on a phone
 
-On a phone or tablet, **Test Play** and **Test in browser** show an on-screen virtual pad and buttons below the emulator:
+On a phone or tablet, **Test Play** and **Test in browser** open a full-screen test player with the game above and an on-screen virtual pad docked along the bottom of the screen, so the controls never cover the game:
 
 - The **D-pad** on the left moves (it handles diagonals, so the Space Shooter can fly in any direction).
 - **Select** and **Start** sit in the middle; **X**, **Y**, **A** and **B** are on the right.
-- Buttons map to the SNES controls: D-pad move, A/B jump or confirm, X run faster, Y fire the blaster, Start begins the game. Press several buttons at once with both thumbs.
-- The pad only appears on touch devices; the emulator's own touch controls are turned off there so there is just one set of buttons. Bluetooth and USB pads still work alongside it.
+- Buttons map to the SNES controls: D-pad move, A/B jump or confirm, X run faster, Y fire the blaster, Start begins the game. Every finger is tracked separately, so you can hold the D-pad and press **X** (run), **A/B** (jump) and **Y** (fire) at the same time.
+- The pad only appears on touch devices; EmulatorJS's own overlay touch pad is hidden there so nothing covers the game. Bluetooth and USB pads still work alongside it.
 
 ### Playing with a Bluetooth or USB controller
 
