@@ -666,14 +666,20 @@ music_fade:
   }
   const sfxPlay = sfxEnabled ? `
 ; A16 = effect id (1..7). Toggles bit 7 so repeats are always seen as new.
+; Audio ports live in bank 0, so switch DB for the write and restore it after.
 sfx_play:
+  phb
   sep #$20
   sta TMP_W0
+  lda #$00
+  pha
+  plb
   lda SFX_TOGGLE
   eor #$80
   sta SFX_TOGGLE
   ora TMP_W0
   sta $2140
+  plb
   rep #$20
   rts
 ` : `
@@ -683,23 +689,33 @@ sfx_play:
   const musicControl = musicEnabled ? `
 ; Starts the looping chiptune track from the top (port 3).
 music_play:
+  phb
   sep #$20
+  lda #$00
+  pha
+  plb
   lda MUSIC_TOGGLE
   eor #$80
   sta MUSIC_TOGGLE
   ora #MUSIC_CMD_START
   sta $2143
+  plb
   rep #$20
   rts
 
 ; Fades the music out over about half a second.
 music_fade:
+  phb
   sep #$20
+  lda #$00
+  pha
+  plb
   lda MUSIC_TOGGLE
   eor #$80
   sta MUSIC_TOGGLE
   ora #MUSIC_CMD_FADE
   sta $2143
+  plb
   rep #$20
   rts
 ` : `
