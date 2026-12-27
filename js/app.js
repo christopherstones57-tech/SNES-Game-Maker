@@ -7,6 +7,7 @@ import { cleanTitle } from './font.js';
 import { buildRom, analyzeProject } from './snes/rom.js';
 import { normalizeChiptune, createStarterChiptune } from './snes/spc.js';
 import { renderMusicPanel } from './music.js';
+import { createDemoProject } from './demo.js';
 import { normalizeHex, platformerMarkerKey, normalizePlatformerMarkerProps, PLATFORMER_MARKER_DEFAULTS } from './snes/encode.js';
 import {
   pixelsToCanvas, drawMiniCanvas, drawPixelEditorCanvas, drawPreview,
@@ -74,7 +75,13 @@ function timeAgo(ts) {
   return days === 1 ? 'yesterday' : `${days} days ago`;
 }
 function getSamples() {
-  if (!samples) samples = { platformer: createProject('platformer'), shmup: createProject('shmup') };
+  if (!samples) {
+    samples = {
+      platformer: createProject('platformer'),
+      shmup: createProject('shmup'),
+      demo: normalizeProject(createDemoProject()),
+    };
+  }
   return samples;
 }
 function startTestPlay(project, startStage = 0) {
@@ -311,7 +318,7 @@ function renderHome() {
         <p class="home-lead">Design a platformer or a space shooter, paint your own pixel art, and export a finished Super Nintendo ROM that plays in Snes9x, bsnes, RetroArch and on original hardware.</p>
         <div class="home-actions">
           <button class="btn btn-gold home-play-btn" id="btnHomePlay">${ICONS.play} Test Play Game</button>
-          <span class="hint small">Jump straight into the sample cartridge — keyboard, USB or Bluetooth gamepad.</span>
+          <span class="hint small">Jump straight into the demo game, Stonkies Journey — keyboard, USB or Bluetooth gamepad.</span>
         </div>
         <div class="home-points">
           <span class="badge cyan">No code needed</span>
@@ -322,7 +329,7 @@ function renderHome() {
       </div>
       <div class="hero-console">
         <div class="hero-screen">
-          <div class="hero-screen-label"><span class="badge gold">Sample cartridge</span></div>
+          <div class="hero-screen-label"><span class="badge gold">Demo game · Stonkies Journey</span></div>
           <canvas id="heroPreview"></canvas>
         </div>
         <div class="console-bar">
@@ -345,14 +352,14 @@ function renderHome() {
   </div>`;
 
   const hero = document.getElementById('heroPreview');
-  if (hero) drawPreview(hero, s.platformer);
+  if (hero) drawPreview(hero, s.demo);
   $$('[data-template-preview]').forEach(canvas => {
     const type = canvas.dataset.templatePreview;
     drawPreview(canvas, type === 'shmup' ? s.shmup : s.platformer);
   });
   $$('[data-new]').forEach(btn => btn.addEventListener('click', () => createFromTemplate(btn.dataset.new)));
   const homePlay = document.getElementById('btnHomePlay');
-  if (homePlay) homePlay.addEventListener('click', () => startTestPlay(s.platformer));
+  if (homePlay) homePlay.addEventListener('click', () => startTestPlay(s.demo));
   $$('[data-open]').forEach(card => {
     card.addEventListener('click', (e) => {
       if (e.target.closest('[data-del]')) return;
