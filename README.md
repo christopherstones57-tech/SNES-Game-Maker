@@ -7,12 +7,21 @@ Everything runs client-side and saves locally in the browser. No build step, no 
 ## Using the studio
 
 1. Open `index.html` (or tap **Run** in FreeMilk, or launch the Windows desktop app).
-2. Tap **Test Play Game** on the home screen to jump straight into the built-in **Stonkies Journey** demo game in the browser emulator, or **Test Play** in the editor to test the selected stage of the game you are working on. Select any stage in Design and the editor's **Test Stage** button starts the test ROM from that stage.
+2. Tap **Test Play Game** on the home screen to jump straight into the built-in **Stonkies Journey** demo game in the browser emulator, or **Test Play** in the editor to test the selected stage of the game you are working on. On a phone or tablet the test player shows an on-screen virtual pad and buttons under the game. Select any stage in Design and the editor's **Test Stage** button starts the test ROM from that stage.
 3. Pick **Platformer** or **Space Shooter** — each starts with a complete playable sample game.
 4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 60), duplicate, reorder and delete stages and to switch between them. Platformer stages are **five times longer than before (320 × 16 tiles, 5120 px wide — 20 screens)**. A live marker counter in the corner of the preview shows how many markers you have placed in the current stage (against the ROM budget of 127 for platformer or 48 for Space Shooter); it is editor-only and never written into the exported ROM. Use **Art** to repaint any tile, sprite or palette colour. Use **Music** to compose an eight-bar, 128-step lead-and-bass chiptune with the piano keyboard, preview it, and choose it as the exported track. Use **Settings** to change the project name, in-game title, starting hearts, sound effects and music, and to export or import a project `.json` backup.
 5. **Export ROM** — download the `.sfc` file or tap **Test in browser** to run it in an EmulatorJS-powered snes9x core (needs an internet connection on first launch).
 
 Saved games live in `localStorage`. Edits are saved automatically.
+
+### Playing on a phone
+
+On a phone or tablet, **Test Play** and **Test in browser** show an on-screen virtual pad and buttons below the emulator:
+
+- The **D-pad** on the left moves (it handles diagonals, so the Space Shooter can fly in any direction).
+- **Select** and **Start** sit in the middle; **X**, **Y**, **A** and **B** are on the right.
+- Buttons map to the SNES controls: D-pad move, A/B jump or confirm, X run faster, Y fire the blaster, Start begins the game. Press several buttons at once with both thumbs.
+- The pad only appears on touch devices; the emulator's own touch controls are turned off there so there is just one set of buttons. Bluetooth and USB pads still work alongside it.
 
 ### Playing with a Bluetooth or USB controller
 
@@ -30,7 +39,7 @@ Saved games live in `localStorage`. Edits are saved automatically.
 | Platformer | D-pad left/right to move · A or B to jump (hold for a higher jump; release early for a short hop) · hold X to run faster and jump slightly higher · Y fires a bullet after collecting a Blaster power-up · stomp enemies from above · Start/A/B on the title screen |
 | Space Shooter | D-pad to fly in all directions · lasers fire automatically · Start/A/B on the title screen |
 
-Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the browser build and the desktop app.
+Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the browser build and the desktop app. On a phone or tablet, use the on-screen D-pad and buttons shown under the emulator in **Test Play** and **Test in browser**.
 
 ## What the exported ROM contains
 

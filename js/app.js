@@ -28,6 +28,7 @@ let emulatorBlobUrl = null;
 let emulatorMsgHandler = null;
 let emulatorPadTimer = null;
 let emulatorPadListeners = [];
+let emulatorTouchRelease = null;
 let samples = null;
 
 const ICONS = {
@@ -318,7 +319,7 @@ function renderHome() {
         <p class="home-lead">Design a platformer or a space shooter, paint your own pixel art, and export a finished Super Nintendo ROM that plays in Snes9x, bsnes, RetroArch and on original hardware.</p>
         <div class="home-actions">
           <button class="btn btn-gold home-play-btn" id="btnHomePlay">${ICONS.play} Test Play Game</button>
-          <span class="hint small">Jump straight into the demo game, Stonkies Journey — keyboard, USB or Bluetooth gamepad.</span>
+          <span class="hint small">Jump straight into the demo game, Stonkies Journey — on a phone use the on-screen pad and buttons; keyboard and controllers work too.</span>
         </div>
         <div class="home-points">
           <span class="badge cyan">No code needed</span>
@@ -1762,7 +1763,15 @@ function gamepadStatus() {
   return { connected: false, text: 'No controller — pair a Bluetooth pad, then press a button on it' };
 }
 
-function buildEmulatorDoc(built, gameUrl) {
+function isTouchDevice() {
+  try {
+    return (navigator.maxTouchPoints || 0) > 0
+      || ('ontouchstart' in window)
+      || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  } catch (e) { return false; }
+}
+
+function buildEmulatorDoc(built, gameUrl, touchMode = false) {
   const title = String(built.info.displayTitle || 'SNES Game').replace(/[^A-Za-z0-9 _-]/g, ' ').trim() || 'SNES Game';
   const gameId = Math.floor(Math.random() * 2000000000);
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -1794,8 +1803,23 @@ function buildEmulatorDoc(built, gameUrl) {
   window.EJS_volume = 0.5;
   window.EJS_askBeforeExit = false;
   window.EJS_gameID = ${gameId};
-  window.EJS_ready = function () { post('sgm-emulator-ready'); };
-  window.EJS_onGameStart = function () { post('sgm-emulator-started'); };
+  ${touchMode ? `window.EJS_defaultOptions = { 'virtual-gamepad': 'disabled' };
+  window.EJS_Buttons = { fullscreen: false };` : ''}
+  window.EJS_ready = function () {
+    ${touchMode ? `try {
+      if (window.EJS_emulator && window.EJS_emulator.frontend) {
+        window.EJS_emulator.frontend.showVirtualGamepad = function () {
+          this.virtualGamepad.style.display = 'none';
+          this.virtualGamepad.style.pointerEvents = 'none';
+        };
+      }
+    } catch (e) {}` : ''}
+    post('sgm-emulator-ready');
+  };
+  window.EJS_onGameStart = function () {
+    if (window.__sgmFlushInput) window.__sgmFlushInput();
+    post('sgm-emulator-started');
+  };
 })();
 </script>
 <script>
@@ -1858,12 +1882,39 @@ function buildEmulatorDoc(built, gameUrl) {
   }, 16);
 })();
 </script>
+<script>
+// On-screen pad and buttons in the builder send their presses into the emulator.
+(function () {
+  var pending = {};
+  function apply(d) {
+    var ejs = window.EJS_emulator;
+    if (!ejs || !ejs.started || !ejs.gameManager) return false;
+    try { ejs.gameManager.simulateInput(0, Number(d.button) | 0, d.value ? 1 : 0); } catch (e) {}
+    return true;
+  }
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || d.type !== 'sgm-input') return;
+    var key = Number(d.button) | 0;
+    if (apply(d)) delete pending[key];
+    else pending[key] = d.value ? 1 : 0;
+  });
+  window.__sgmFlushInput = function () {
+    var keys = Object.keys(pending);
+    for (var i = 0; i < keys.length; i++) {
+      var d = { button: Number(keys[i]), value: pending[keys[i]] };
+      if (apply(d)) delete pending[keys[i]];
+    }
+  };
+})();
+</script>
 <script src="https://cdn.emulatorjs.org/stable/data/loader.js" onerror="parent.postMessage({ type: 'sgm-emulator-error', message: 'The emulator script could not be loaded.' }, '*')"></script>
 </body></html>`;
 }
 
 function closeEmulatorModal() {
   if (emulatorMsgHandler) { window.removeEventListener('message', emulatorMsgHandler); emulatorMsgHandler = null; }
+  if (emulatorTouchRelease) { emulatorTouchRelease(); emulatorTouchRelease = null; }
   if (emulatorPadTimer) { clearInterval(emulatorPadTimer); emulatorPadTimer = null; }
   for (const [ev, fn] of emulatorPadListeners) window.removeEventListener(ev, fn);
   emulatorPadListeners = [];
@@ -1874,9 +1925,10 @@ function closeEmulatorModal() {
 
 function openEmulatorModal(built) {
   closeEmulatorModal();
+  const touchMode = isTouchDevice();
   const wrap = document.createElement('div');
-  wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="In-browser SNES emulator">
+  wrap.className = `modal-backdrop${touchMode ? ' touch-play-backdrop' : ''}`;
+  wrap.innerHTML = `<div class="modal${touchMode ? ' touch-play' : ''}" role="dialog" aria-modal="true" aria-label="In-browser SNES emulator">
     <div class="modal-head">
       <span class="badge green">Test</span>
       <h3>${escapeHtml(built.info.displayTitle)} — ${built.testLabel ? `${escapeHtml(built.testLabel)} test` : 'test'}</h3>
@@ -1887,11 +1939,31 @@ function openEmulatorModal(built) {
       <div class="emulator-loading" id="emuLoading">
         <div class="spinner"></div>
         <p id="emuMsg" style="max-width:420px">Loading the in-browser SNES core for <b>${escapeHtml(built.fileName)}</b>…</p>
-        <span class="hint small" style="max-width:420px">First launch downloads the EmulatorJS snes9x core. Tap <b>Play</b> when the emulator appears. Bluetooth and USB gamepads work too — pair your pad, then press any button on it.</span>
+        <span class="hint small" style="max-width:420px">${touchMode
+          ? 'First launch downloads the EmulatorJS snes9x core. Tap <b>Play</b> when the emulator appears, then use the on-screen pad and buttons below the game.'
+          : 'First launch downloads the EmulatorJS snes9x core. Tap <b>Play</b> when the emulator appears. Bluetooth and USB gamepads work too — pair your pad, then press any button on it.'}</span>
       </div>
     </div>
+    ${touchMode ? `<div class="touch-controls" id="emuTouch" aria-label="On-screen game controls">
+      <div class="tc-dpad" id="tcDpad" role="group" aria-label="Directional pad">
+        <span class="tc-dpad-h"></span><span class="tc-dpad-v"></span><span class="tc-dpad-hub"></span>
+        <span class="tc-dpad-arrow up"></span><span class="tc-dpad-arrow down"></span><span class="tc-dpad-arrow left"></span><span class="tc-dpad-arrow right"></span>
+      </div>
+      <div class="tc-mid">
+        <button type="button" class="tc-pill" data-tc-btn="3">Start</button>
+        <button type="button" class="tc-pill" data-tc-btn="2">Select</button>
+      </div>
+      <div class="tc-face" role="group" aria-label="Face buttons">
+        <button type="button" class="tc-face-btn tc-x" data-tc-btn="9" aria-label="X button">X</button>
+        <button type="button" class="tc-face-btn tc-y" data-tc-btn="1" aria-label="Y button">Y</button>
+        <button type="button" class="tc-face-btn tc-a" data-tc-btn="8" aria-label="A button">A</button>
+        <button type="button" class="tc-face-btn tc-b" data-tc-btn="0" aria-label="B button">B</button>
+      </div>
+    </div>` : ''}
     <div class="modal-foot">
-      <span>In-browser play: EmulatorJS · snes9x core · D-pad or joystick move · A/B jump · X run · Y fire · Start — keyboard, USB or Bluetooth pad</span>
+      <span>${touchMode
+        ? 'In-browser play: EmulatorJS · snes9x core · on-screen pad and buttons — D-pad move · A/B jump · X run · Y fire · Start'
+        : 'In-browser play: EmulatorJS · snes9x core · D-pad or joystick move · A/B jump · X run · Y fire · Start — keyboard, USB or Bluetooth pad'}</span>
       <span class="gamepad-status" id="emuGamepad"><span class="gamepad-dot"></span><span id="emuGamepadText">Checking for controllers…</span><button class="gamepad-popout" id="emuPopout" type="button">Open in new tab</button></span>
     </div>
   </div>`;
@@ -1923,6 +1995,95 @@ function openEmulatorModal(built) {
   };
   window.addEventListener('message', emulatorMsgHandler);
 
+  // On-screen pad and buttons for phones: send button presses into the emulator.
+  const touchHeld = new Set();
+  const sendTouchInput = (button, down) => {
+    const key = Number(button) | 0;
+    if (touchHeld.has(key) === !!down) return;
+    if (down) touchHeld.add(key); else touchHeld.delete(key);
+    try {
+      if (frame.contentWindow) frame.contentWindow.postMessage({ type: 'sgm-input', button: key, value: down ? 1 : 0 }, '*');
+    } catch (e) {}
+  };
+  emulatorTouchRelease = () => {
+    for (const key of Array.from(touchHeld)) sendTouchInput(key, false);
+  };
+  const touchPad = wrap.querySelector('#emuTouch');
+  if (touchPad) {
+    const dpad = touchPad.querySelector('#tcDpad');
+    const dpadState = { up: false, down: false, left: false, right: false };
+    const applyDpad = (next) => {
+      for (const dir of ['up', 'down', 'left', 'right']) {
+        if (dpadState[dir] === next[dir]) continue;
+        dpadState[dir] = next[dir];
+        dpad.classList.toggle(`pressed-${dir}`, next[dir]);
+      }
+      sendTouchInput(4, next.up);
+      sendTouchInput(5, next.down);
+      sendTouchInput(6, next.left);
+      sendTouchInput(7, next.right);
+    };
+    const clearDpad = () => applyDpad({ up: false, down: false, left: false, right: false });
+    let dpadPointer = null;
+    const trackDpad = (e) => {
+      const rect = dpad.getBoundingClientRect();
+      const radius = Math.max(1, Math.min(rect.width, rect.height) / 2);
+      const nx = (e.clientX - (rect.left + rect.width / 2)) / radius;
+      const ny = (e.clientY - (rect.top + rect.height / 2)) / radius;
+      const center = Math.hypot(nx, ny) < 0.2;
+      const t = 0.26;
+      applyDpad({
+        up: !center && ny < -t,
+        down: !center && ny > t,
+        left: !center && nx < -t,
+        right: !center && nx > t,
+      });
+    };
+    const endDpad = (e) => {
+      if (e.pointerId !== dpadPointer) return;
+      dpadPointer = null;
+      clearDpad();
+    };
+    dpad.addEventListener('pointerdown', (e) => {
+      if (dpadPointer !== null) return;
+      e.preventDefault();
+      dpadPointer = e.pointerId;
+      try { dpad.setPointerCapture(e.pointerId); } catch (err) {}
+      trackDpad(e);
+    });
+    dpad.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== dpadPointer) return;
+      e.preventDefault();
+      trackDpad(e);
+    });
+    dpad.addEventListener('pointerup', endDpad);
+    dpad.addEventListener('pointercancel', endDpad);
+    dpad.addEventListener('lostpointercapture', endDpad);
+    touchPad.querySelectorAll('[data-tc-btn]').forEach(btn => {
+      const code = Number(btn.dataset.tcBtn) | 0;
+      const press = () => {
+        btn.classList.add('pressed');
+        sendTouchInput(code, true);
+      };
+      const release = () => {
+        btn.classList.remove('pressed');
+        sendTouchInput(code, false);
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+        press();
+      });
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', release);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    });
+  }
+  const onTouchBlur = () => { if (emulatorTouchRelease) emulatorTouchRelease(); };
+  window.addEventListener('blur', onTouchBlur);
+  emulatorPadListeners.push(['blur', onTouchBlur]);
+
   const padBox = wrap.querySelector('#emuGamepad');
   const padText = wrap.querySelector('#emuGamepadText');
   const popout = wrap.querySelector('#emuPopout');
@@ -1932,6 +2093,7 @@ function openEmulatorModal(built) {
   const refreshGamepad = () => {
     if (!emulatorModal || emulatorModal !== wrap) return;
     const s = gamepadStatus();
+    if (touchMode && !s.connected) { s.blocked = false; s.text = 'On-screen pad and buttons ready'; }
     padText.textContent = s.text;
     padBox.classList.toggle('connected', s.connected);
     padBox.classList.toggle('blocked', !!s.blocked);
@@ -1945,7 +2107,7 @@ function openEmulatorModal(built) {
 
   try {
     emulatorBlobUrl = URL.createObjectURL(new Blob([built.bytes], { type: 'application/octet-stream' }));
-    frame.srcdoc = buildEmulatorDoc(built, emulatorBlobUrl);
+    frame.srcdoc = buildEmulatorDoc(built, emulatorBlobUrl, touchMode);
   } catch (e) {
     spin.style.display = 'none';
     msg.textContent = 'Could not prepare the ROM for the browser emulator. Download the .sfc file and use a desktop emulator.';
