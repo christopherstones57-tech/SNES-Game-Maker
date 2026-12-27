@@ -1689,10 +1689,10 @@ function renderExportPanel() {
           <p class="sub">Title screen: press Start, A or B to begin.</p>
           <div class="kbd-list">
             ${p.type === 'platformer'
-              ? `<b><kbd>D-pad</kbd></b><span>Move left / right</span><b><kbd>A</kbd> or <kbd>B</kbd></b><span>Jump — hold for a higher jump; land on enemies to stomp them</span><b><kbd>X</kbd></b><span>Hold to run faster and jump slightly higher</span><b><kbd>Y</kbd></b><span>Fire a bullet after collecting a Blaster power-up</span><b><kbd>Start</kbd></b><span>Start or replay</span>`
-              : `<b><kbd>D-pad</kbd></b><span>Fly · lasers fire automatically</span><b><kbd>Start</kbd></b><span>Start or replay</span>`}
+              ? `<b><kbd>D-pad</kbd> or joystick</b><span>Move left / right</span><b><kbd>A</kbd> or <kbd>B</kbd></b><span>Jump — hold for a higher jump; land on enemies to stomp them</span><b><kbd>X</kbd></b><span>Hold to run faster and jump slightly higher</span><b><kbd>Y</kbd></b><span>Fire a bullet after collecting a Blaster power-up</span><b><kbd>Start</kbd></b><span>Start or replay</span>`
+              : `<b><kbd>D-pad</kbd> or joystick</b><span>Fly · lasers fire automatically</span><b><kbd>Start</kbd></b><span>Start or replay</span>`}
           </div>
-          <p class="hint small" style="margin-top:10px">Bluetooth &amp; USB controllers: pair your pad (Xbox, DualSense, Switch Pro or any standard gamepad), open it in <b>Test in browser</b> or the desktop app and press a button on the pad — the emulator maps the D-pad, face buttons, shoulders and Start for you.</p>
+          <p class="hint small" style="margin-top:10px">Bluetooth &amp; USB controllers: pair your pad (Xbox, DualSense, Switch Pro or any standard gamepad), open it in <b>Test in browser</b> or the desktop app and press a button on the pad — the emulator maps the D-pad, analog joystick, face buttons, shoulders and Start for you.</p>
         </div>
       </div>
 
@@ -1798,6 +1798,66 @@ function buildEmulatorDoc(built, gameUrl) {
   window.EJS_onGameStart = function () { post('sgm-emulator-started'); };
 })();
 </script>
+<script>
+// Map a connected controller's analog joystick to the SNES D-pad so the hero
+// can be moved with the stick as well as the D-pad.
+(function () {
+  var held = { 4: 0, 5: 0, 6: 0, 7: 0 };
+  var state = { up: false, down: false, left: false, right: false };
+  var PRESS = 0.5, RELEASE = 0.35;
+  function send(gm, idx, value) {
+    if (held[idx] === value) return;
+    held[idx] = value;
+    try { gm.simulateInput(0, idx, value); } catch (e) {}
+  }
+  function releaseAll(gm) {
+    send(gm, 4, 0);
+    send(gm, 5, 0);
+    send(gm, 6, 0);
+    send(gm, 7, 0);
+  }
+  setInterval(function () {
+    var ejs = window.EJS_emulator;
+    if (!ejs || !ejs.gameManager) {
+      for (var k in held) held[k] = 0;
+      state.up = state.down = state.left = state.right = false;
+      return;
+    }
+    var gm = ejs.gameManager;
+    if (!ejs.started) {
+      state.up = state.down = state.left = state.right = false;
+      releaseAll(gm);
+      return;
+    }
+    var front = ejs.frontend;
+    var menuOpen = false;
+    try {
+      menuOpen = !!(front && ((front.isSettingsMenuOpen && front.isSettingsMenuOpen()) || (front.isPopupOpen && front.isPopupOpen())));
+    } catch (e) {}
+    var gp = null;
+    try {
+      var list = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].axes && list[i].axes.length >= 2) { gp = list[i]; break; }
+      }
+    } catch (e) {}
+    if (menuOpen || !gp) {
+      state.up = state.down = state.left = state.right = false;
+      releaseAll(gm);
+      return;
+    }
+    var x = gp.axes[0] || 0, y = gp.axes[1] || 0;
+    state.left = state.left ? x < -RELEASE : x < -PRESS;
+    state.right = state.right ? x > RELEASE : x > PRESS;
+    state.up = state.up ? y < -RELEASE : y < -PRESS;
+    state.down = state.down ? y > RELEASE : y > PRESS;
+    send(gm, 4, state.up ? 1 : 0);
+    send(gm, 5, state.down ? 1 : 0);
+    send(gm, 6, state.left ? 1 : 0);
+    send(gm, 7, state.right ? 1 : 0);
+  }, 16);
+})();
+</script>
 <script src="https://cdn.emulatorjs.org/stable/data/loader.js" onerror="parent.postMessage({ type: 'sgm-emulator-error', message: 'The emulator script could not be loaded.' }, '*')"></script>
 </body></html>`;
 }
@@ -1831,7 +1891,7 @@ function openEmulatorModal(built) {
       </div>
     </div>
     <div class="modal-foot">
-      <span>In-browser play: EmulatorJS · snes9x core · D-pad move · A/B jump · X run · Y fire · Start — keyboard, USB or Bluetooth pad</span>
+      <span>In-browser play: EmulatorJS · snes9x core · D-pad or joystick move · A/B jump · X run · Y fire · Start — keyboard, USB or Bluetooth pad</span>
       <span class="gamepad-status" id="emuGamepad"><span class="gamepad-dot"></span><span id="emuGamepadText">Checking for controllers…</span><button class="gamepad-popout" id="emuPopout" type="button">Open in new tab</button></span>
     </div>
   </div>`;
