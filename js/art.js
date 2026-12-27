@@ -490,9 +490,9 @@ const BIG_CASTLE_TILE_DEFS = [
   'Castle Picture Top 1', 'Castle Picture Top 2', 'Castle Picture Top 3', 'Castle Picture Top 4', 'Castle Picture Top 5',
   'Castle Picture Bottom 1', 'Castle Picture Bottom 2', 'Castle Picture Bottom 3', 'Castle Picture Bottom 4', 'Castle Picture Bottom 5',
 ].map((name, i) => [name, false, false, () => tileBigCastle(i)]);
-// Ten blank, non-solid canvas tiles for players to draw their own scenery.
+// Twenty blank, non-solid canvas tiles for players to draw their own scenery.
 function tileCustomBackground() { return blankPixels(0); }
-const CUSTOM_BG_TILE_DEFS = Array.from({ length: 10 }, (_, i) => [
+const CUSTOM_BG_TILE_DEFS = Array.from({ length: 20 }, (_, i) => [
   `Custom Background ${i + 1}`, false, false, tileCustomBackground,
 ]);
 
@@ -527,7 +527,7 @@ export const MOVING_CLOUD_TILE = 20;
 export const COIN_BLOCK_TILE = 21;
 export const BIG_CASTLE_START_TILE = 22;
 export const CUSTOM_BG_START_TILE = 32;
-export const CUSTOM_BG_COUNT = 10;
+export const CUSTOM_BG_COUNT = 20;
 
 // ---------------------------------------------------------------------------
 // Shmup tiles (space palette indices 0-15)
@@ -1163,6 +1163,102 @@ function sprFlyer() {
   outline(p, 5);
   return p;
 }
+// Hopper enemy: a bright green frog that leaps along its platform.
+function sprHopper() {
+  const p = blankPixels(0);
+  // hind legs and feet
+  rect(p, 2, 10, 3, 4, 14); rect(p, 11, 10, 3, 4, 14);
+  row(p, 14, 1, 5, 4); row(p, 14, 10, 14, 4);
+  // body
+  ellipse(p, 8, 9.5, 5.2, 4.1, 14);
+  ellipse(p, 8, 8.4, 3.9, 2.7, 13);
+  // head and eye bumps
+  ellipse(p, 8, 5.4, 4.6, 3.1, 14);
+  ellipse(p, 5.4, 3.4, 1.9, 1.9, 1); ellipse(p, 10.6, 3.4, 1.9, 1.9, 1);
+  px(p, 5, 3, 5); px(p, 6, 4, 5); px(p, 10, 3, 5); px(p, 11, 4, 5);
+  // wide mouth and belly spots
+  row(p, 7, 6, 9, 5); px(p, 4, 7, 5); px(p, 11, 7, 5);
+  px(p, 5, 10, 1); px(p, 11, 9, 1); px(p, 8, 12, 4);
+  outline(p, 5);
+  return p;
+}
+// Spitter enemy: a stationary purple plant that spits shots at the hero.
+function sprSpitter() {
+  const p = blankPixels(0);
+  // stem and leaves
+  rect(p, 7, 9, 2, 6, 14);
+  row(p, 13, 3, 6, 14); row(p, 12, 4, 6, 13); px(p, 3, 13, 4);
+  row(p, 13, 9, 12, 14); row(p, 12, 9, 11, 13); px(p, 12, 13, 4);
+  // bulb head
+  ellipse(p, 8, 6, 5.2, 4.2, 15);
+  ellipse(p, 8, 4.8, 3.9, 2.5, 7);
+  // open mouth and teeth
+  ellipse(p, 8, 7.8, 3.4, 2.2, 5);
+  ellipse(p, 8, 7.8, 2.4, 1.2, 8);
+  px(p, 6, 6, 1); px(p, 8, 6, 1); px(p, 10, 6, 1);
+  px(p, 7, 9, 1); px(p, 9, 9, 1);
+  // spit glob flying to the right
+  px(p, 14, 2, 10); px(p, 15, 3, 1); px(p, 14, 4, 10);
+  outline(p, 5);
+  return p;
+}
+// Charger enemy: a red bull that charges at the hero when close.
+function sprCharger() {
+  const p = blankPixels(0);
+  // hooves
+  rect(p, 3, 13, 3, 2, 4); rect(p, 10, 13, 3, 2, 4);
+  // body
+  ellipse(p, 8, 9.8, 6, 4.2, 8);
+  ellipse(p, 8, 10.8, 4.2, 2.4, 9);
+  // head
+  ellipse(p, 8, 5.8, 4.2, 3.4, 8);
+  // sweeping yellow horns
+  rect(p, 2, 3, 2, 3, 6); px(p, 1, 2, 7); px(p, 2, 1, 6);
+  rect(p, 12, 3, 2, 3, 6); px(p, 14, 2, 7); px(p, 13, 1, 6);
+  // angry eyes and brows
+  px(p, 5, 5, 1); px(p, 6, 5, 1); px(p, 10, 5, 1); px(p, 11, 5, 1);
+  px(p, 5, 6, 5); px(p, 10, 6, 5); row(p, 4, 4, 6, 5); row(p, 4, 9, 11, 5);
+  // snout, nostrils and mouth
+  ellipse(p, 8, 7.8, 2.6, 1.7, 7);
+  px(p, 7, 8, 5); px(p, 9, 8, 5); row(p, 10, 6, 9, 4);
+  outline(p, 5);
+  return p;
+}
+// Phantom enemy: a blue ghost that drifts through walls toward the hero.
+function sprPhantom() {
+  const p = blankPixels(0);
+  // hooded body and trailing wisps
+  ellipse(p, 8, 6.8, 5.4, 5.4, 11);
+  ellipse(p, 8, 6.2, 4.1, 4, 10);
+  row(p, 12, 4, 11, 11); row(p, 13, 5, 10, 12);
+  px(p, 4, 14, 11); px(p, 7, 14, 11); px(p, 11, 14, 11);
+  px(p, 6, 15, 12); px(p, 9, 15, 12); px(p, 8, 15, 11);
+  // hollow eyes and mouth
+  ellipse(p, 5.8, 7, 1.4, 1.8, 5); ellipse(p, 10.2, 7, 1.4, 1.8, 5);
+  px(p, 6, 8, 1); px(p, 10, 8, 1);
+  row(p, 9, 7, 8, 5); px(p, 8, 10, 5);
+  px(p, 4, 5, 1); px(p, 12, 6, 1);
+  outline(p, 5);
+  return p;
+}
+// Bomber enemy: a yellow wasp that patrols the air and drops bombs.
+function sprBomber() {
+  const p = blankPixels(0);
+  // wings
+  row(p, 2, 2, 6, 15); row(p, 3, 1, 6, 15); row(p, 4, 3, 5, 11);
+  row(p, 2, 9, 13, 15); row(p, 3, 9, 14, 15); row(p, 4, 10, 12, 11);
+  // striped abdomen
+  ellipse(p, 8, 9.6, 4, 4.4, 6);
+  row(p, 9, 5, 10, 4); row(p, 11, 5, 10, 4); row(p, 13, 6, 9, 4);
+  // thorax and head
+  ellipse(p, 8, 5, 3.2, 2.6, 7);
+  px(p, 5, 4, 1); px(p, 6, 4, 5); px(p, 10, 4, 1); px(p, 11, 4, 5);
+  // antennae and stinger
+  px(p, 5, 2, 4); px(p, 4, 1, 4); px(p, 11, 2, 4); px(p, 12, 1, 4);
+  px(p, 8, 14, 1); px(p, 8, 15, 5);
+  outline(p, 5);
+  return p;
+}
 
 const PLATFORMER_SPRITE_DEFS = [
   ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
@@ -1173,6 +1269,8 @@ const PLATFORMER_SPRITE_DEFS = [
   ['Checkpoint', sprCheckpoint], ['Checkpoint Lit', sprCheckpointLit],
   ['Blaster Power-Up', sprBlaster],
   ['Bouncer', sprBouncer], ['Flyer', sprFlyer],
+  ['Hopper', sprHopper], ['Spitter', sprSpitter], ['Charger', sprCharger],
+  ['Phantom', sprPhantom], ['Bomber', sprBomber],
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
@@ -1194,6 +1292,11 @@ export const PLATFORMER_ENTITIES = [
   { id: 11, key: 'blaster', name: 'Blaster', sprite: 15 },
   { id: 12, key: 'bouncer', name: 'Bouncer', sprite: 16 },
   { id: 13, key: 'flyer', name: 'Flyer', sprite: 17 },
+  { id: 14, key: 'hopper', name: 'Hopper', sprite: 18 },
+  { id: 15, key: 'spitter', name: 'Spitter', sprite: 19 },
+  { id: 16, key: 'charger', name: 'Charger', sprite: 20 },
+  { id: 17, key: 'phantom', name: 'Phantom', sprite: 21 },
+  { id: 18, key: 'bomber', name: 'Bomber', sprite: 22 },
 ];
 export const SHMUP_ENTITIES = [
   { id: 1, key: 'scout', name: 'Scout', sprite: 1 },

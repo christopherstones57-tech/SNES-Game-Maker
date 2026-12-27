@@ -128,7 +128,7 @@ function getMarkerProps(L, idx, key) {
 }
 function normalizeStage(rawStage, G, fallbackStage, type) {
   const maxTile = type === 'platformer' ? 63 : 15;
-  const maxEnt = type === 'platformer' ? 13 : 6;
+  const maxEnt = type === 'platformer' ? 18 : 6;
   const src = rawStage && typeof rawStage === 'object' ? rawStage : null;
   let level;
   let propSource = null;
@@ -909,6 +909,11 @@ const ENTITY_HINTS = {
   blaster: 'Collect to arm the hero’s blaster for the rest of the stage. Press Y on the pad to fire at enemies and turrets.',
   bouncer: 'Bounces up and down in place. Stomp it from above (+200).',
   flyer: 'Flies around its marker in a looping diagonal path, ignoring walls. Stomp it from above (+150).',
+  hopper: 'Leaps along its platform, turning at walls and ledges. Stomp it from above (+200).',
+  spitter: 'Stationary plant that spits slow shots toward the hero every few seconds. Stomp or shoot it (+250).',
+  charger: 'Patrols slowly, then charges at the hero when close. Stomp it from above (+300).',
+  phantom: 'Floats through walls toward the hero. Stomp or shoot it (+250).',
+  bomber: 'Flies back and forth in the air and drops bombs straight down. Stomp or shoot it (+300).',
   scout: 'Flies straight down. One hit, 100 points.',
   weaver: 'Zig-zags across the lane. One hit, 150 points.',
   tank: 'Armoured gunship. Five hits, fires aimed shots, 300 points.',
@@ -1065,7 +1070,7 @@ function renderBrushPanel() {
 // Art tab — pixel editor
 // ---------------------------------------------------------------------------
 const SPRITE_ROLES = {
-  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.', 'Drifting cloud drawn for Moving Cloud tiles.', 'Hero run animation frame 1 of 3 — played while running on the ground.', 'Hero run animation frame 2 of 3.', 'Hero run animation frame 3 of 3.', 'Checkpoint flag before the hero reaches it.', 'Checkpoint flag lit after the hero reaches it — the respawn point.', 'Blaster power-up — collect it to let the hero fire bullets with Y.', 'Bouncer enemy — hops up and down in place (200 pts).', 'Flyer enemy — loops through the air around its marker (150 pts).'],
+  platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.', 'Drifting cloud drawn for Moving Cloud tiles.', 'Hero run animation frame 1 of 3 — played while running on the ground.', 'Hero run animation frame 2 of 3.', 'Hero run animation frame 3 of 3.', 'Checkpoint flag before the hero reaches it.', 'Checkpoint flag lit after the hero reaches it — the respawn point.', 'Blaster power-up — collect it to let the hero fire bullets with Y.', 'Bouncer enemy — hops up and down in place (200 pts).', 'Flyer enemy — loops through the air around its marker (150 pts).', 'Hopper enemy — leaps along its platform, turning at walls and ledges (200 pts).', 'Spitter enemy — spits slow shots toward the hero (250 pts).', 'Charger enemy — charges at the hero when close (300 pts).', 'Phantom enemy — floats through walls toward the hero (250 pts).', 'Bomber enemy — flies overhead and drops bombs (300 pts).'],
   shmup: ['Your star fighter. Moves with the D-pad.', 'Straight-flying enemy (100 pts).', 'Zig-zagging enemy (150 pts).', 'Armoured gunship that fires aimed shots (300 pts).', 'Collect for an extra heart (+500 pts).', 'Tough drifting rock (50 pts).', 'The boss core — centre of the multi-part boss (5000 pts).', 'The boss’s armoured wings, mirrored on each side.', 'The boss’s lower cannon pods.'],
 };
 
@@ -1429,7 +1434,7 @@ function renderSettingsPanel() {
           <h3>Designer tips</h3>
           <div class="steps-list" style="margin-top:8px">
             ${isPlatformer
-              ? `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. Each platformer stage is 320 tiles (5120 px, 20 screens) wide, and the game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 4–5 tiles high and 5 tiles across. Hold X to run faster and jump slightly higher — leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Paint Hill and Far Hill tiles behind the stage for background scenery, and Moving Cloud blocks drift across the sky by themselves. The ten Castle Picture tiles (Top 1–5 and Bottom 1–5) connect side by side into one giant castle backdrop. The ten Custom Background tiles are blank canvases you can paint in Art, rename and configure however you like.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate. Collect a Blaster marker to arm the hero’s gun, then press Y to fire.</li></ul>`
+              ? `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — use + to add, Duplicate to copy, and the arrows to reorder them. Each platformer stage is 320 tiles (5120 px, 20 screens) wide, and the game plays them in order with a Stage Clear screen between stages.</li><li>Place enemies one tile above solid ground in the row directly above the floor (the same row as your Start marker).</li><li>A jump clears about 4–5 tiles high and 5 tiles across. Hold X to run faster and jump slightly higher — leave gaps no wider than that.</li><li>Mark dangerous tiles as Hazard in the Art tab — spikes and lava are ready to use.</li><li>Only one Start and one Goal fit; placing a new one moves it.</li><li>Paint Hill and Far Hill tiles behind the stage for background scenery, and Moving Cloud blocks drift across the sky by themselves. The ten Castle Picture tiles (Top 1–5 and Bottom 1–5) connect side by side into one giant castle backdrop. The twenty Custom Background tiles are blank canvases you can paint in Art, rename and configure however you like.</li><li>Use Inspect to edit a moving platform’s path, a spring’s bounce power, or a turret’s facing and fire rate. Collect a Blaster marker to arm the hero’s gun, then press Y to fire.</li></ul>`
               : `<ul class="steps-list"><li>Add up to ${MAX_STAGES} stages in the Design tab — each stage has its own starfield and enemy waves, played in order with Mission Complete between stages.</li><li>Paint the looping space background on the Design tab — it tiles smoothly as the mission scrolls.</li><li>Each wave row is 96 px of scroll (about 1.6 seconds). Top row spawns first.</li><li>Columns place enemies across the screen; put a Power-Up on the row you need help.</li><li>Place the Boss marker on the last wave row — the mission can only be completed after the boss is destroyed.</li><li>Tanks fire aimed shots. Keep moving sideways and leave room to dodge.</li></ul>`}
           </div>
         </div>

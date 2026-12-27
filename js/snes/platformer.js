@@ -713,7 +713,9 @@ pl_spawn_loop:
   brl pl_spawn_done
 pl_spawn_has:
   cmp #$0006
-  beq pl_spawn_start
+  bne pl_spawn_not_start
+  brl pl_spawn_start
+pl_spawn_not_start:
   ; store active entity record (pixel coords -> 3-bit fixed point)
   sta ENT_BASE,x
   lda STAGE_WORK+2,y
@@ -751,6 +753,16 @@ pl_store_vx:
   beq pl_init_bouncer
   cmp #$000D
   beq pl_init_flyer
+  cmp #$000E
+  beq pl_init_hopper
+  cmp #$000F
+  beq pl_init_spitter
+  cmp #$0010
+  beq pl_init_charger
+  cmp #$0011
+  beq pl_init_phantom
+  cmp #$0012
+  beq pl_init_bomber
   cmp #$0007
   bne pl_spawn_advance
   jsr init_moving_platform
@@ -760,6 +772,21 @@ pl_init_bouncer:
   bra pl_spawn_advance
 pl_init_flyer:
   jsr init_flyer
+  bra pl_spawn_advance
+pl_init_hopper:
+  jsr init_hopper
+  bra pl_spawn_advance
+pl_init_spitter:
+  jsr init_spitter
+  bra pl_spawn_advance
+pl_init_charger:
+  jsr init_charger
+  bra pl_spawn_advance
+pl_init_phantom:
+  jsr init_phantom
+  bra pl_spawn_advance
+pl_init_bomber:
+  jsr init_bomber
 pl_spawn_advance:
   txa
   clc
@@ -831,6 +858,55 @@ init_flyer:
   sta ENT_BASE+6,x
   lda #$0009            ; ~1.1 px/frame vertically
   sta ENT_BASE+8,x
+  rts
+
+; Hopper: leaps along its placement row, turning at walls and ledges.
+init_hopper:
+  rep #$30
+  lda #$0008            ; 1 px/frame
+  sta ENT_BASE+6,x
+  lda #$FFE4            ; -28 units: about a 3-tile hop with gravity 1
+  sta ENT_BASE+8,x
+  lda ENT_BASE+4,x
+  sta ENT_BASE+10,x     ; baseline y
+  rts
+
+; Spitter: stationary; winds up a shot every few seconds.
+init_spitter:
+  rep #$30
+  lda #$0000
+  sta ENT_BASE+6,x
+  sta ENT_BASE+8,x
+  sta ENT_BASE+12,x     ; fire timer
+  rts
+
+; Charger: starts at a slow walking pace until the hero comes near.
+init_charger:
+  rep #$30
+  lda #$0004            ; slow patrol
+  sta ENT_BASE+6,x
+  lda #$0000
+  sta ENT_BASE+8,x
+  rts
+
+; Phantom: drifts toward the hero on both axes.
+init_phantom:
+  rep #$30
+  lda #$0000
+  sta ENT_BASE+6,x
+  sta ENT_BASE+8,x
+  rts
+
+; Bomber: horizontal flight anchor and bomb-drop timer.
+init_bomber:
+  rep #$30
+  lda ENT_BASE+2,x
+  sta ENT_BASE+10,x     ; anchor x
+  lda #$000C            ; 1.5 px/frame
+  sta ENT_BASE+6,x
+  lda #$0000
+  sta ENT_BASE+8,x      ; drop timer
+  sta ENT_BASE+12,x
   rts
 
 ; Configure a moving platform entity from its packed extra word:
@@ -1805,6 +1881,297 @@ uf_y_reverse:
 uf_y_done:
   rts
 
+; Hopper: bounces continuously while patrolling its row, reversing at walls
+; and ledges before it can hop out of its platform.
+update_hopper:
+  rep #$30
+  stx ENT_OFF
+  lda ENT_BASE+6,x
+  bmi uh_left
+  lda ENT_BASE+2,x
+  clc
+  adc #$0070
+  bra uh_col_ready
+uh_left:
+  lda ENT_BASE+2,x
+  clc
+  adc #$000F
+uh_col_ready:
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_COL
+  lda ENT_BASE+10,x
+  clc
+  adc #$0010
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne uh_reverse
+  ldx ENT_OFF
+  lda ENT_BASE+10,x
+  clc
+  adc #$0080
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  sta TMP_ROW
+  jsr cell_solid
+  bne uh_move
+uh_reverse:
+  ldx ENT_OFF
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+uh_move:
+  ldx ENT_OFF
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  sta ENT_BASE+2,x
+  lda ENT_BASE+8,x
+  clc
+  adc #$0001
+  sta ENT_BASE+8,x
+  lda ENT_BASE+4,x
+  clc
+  adc ENT_BASE+8,x
+  sta ENT_BASE+4,x
+  bmi uh_top
+  cmp ENT_BASE+10,x
+  bcc uh_done
+  lda ENT_BASE+10,x
+  sta ENT_BASE+4,x
+  lda #$FFE4
+  sta ENT_BASE+8,x
+  bra uh_done
+uh_top:
+  lda #$0000
+  sta ENT_BASE+4,x
+  lda #$FFE4
+  sta ENT_BASE+8,x
+uh_done:
+  ldx ENT_OFF
+  rts
+
+; Spitter: every 3 seconds it spits a slow shot toward the hero's side.
+update_spitter:
+  rep #$30
+  lda ENT_BASE+12,x
+  inc a
+  sta ENT_BASE+12,x
+  cmp #$00B4
+  bcc usp_done
+  lda #$0000
+  sta ENT_BASE+12,x
+  lda ENT_BASE+2,x
+  clc
+  adc #$0020
+  sta TMP_W0
+  lda ENT_BASE+4,x
+  clc
+  adc #$0028
+  sta TMP_W1
+  lda PL_X
+  sec
+  sbc ENT_BASE+2,x
+  bmi usp_fire_left
+  lda #$000A            ; 1.25 px/frame right
+  sta TMP_W2
+  bra usp_fire
+usp_fire_left:
+  lda #$FFF6            ; -10: 1.25 px/frame left
+  sta TMP_W2
+usp_fire:
+  jsr spawn_projectile
+  lda #SFX_SHOT
+  jsr sfx_play
+  ldx ENT_OFF
+usp_done:
+  rts
+
+; Charger: patrols slowly and breaks into a charge toward the hero when they
+; are within seven tiles horizontally and three tiles vertically.
+update_charger:
+  rep #$30
+  stx ENT_OFF
+  lda PL_Y
+  sec
+  sbc ENT_BASE+4,x
+  bpl uc_dy_ready
+  eor #$FFFF
+  inc a
+uc_dy_ready:
+  cmp #$0180
+  bcs uc_patrol
+  lda PL_X
+  sec
+  sbc ENT_BASE+2,x
+  bmi uc_dx_neg
+  cmp #$0380
+  bcs uc_patrol
+  lda #$0012            ; 2.25 px/frame right charge
+  sta ENT_BASE+6,x
+  bra uc_move
+uc_dx_neg:
+  eor #$FFFF
+  inc a
+  cmp #$0380
+  bcs uc_patrol
+  lda #$FFEE            ; -18: 2.25 px/frame left charge
+  sta ENT_BASE+6,x
+  bra uc_move
+uc_patrol:
+  lda ENT_BASE+6,x
+  bmi uc_patrol_left
+  beq uc_move
+  lda #$0004
+  sta ENT_BASE+6,x
+  bra uc_move
+uc_patrol_left:
+  lda #$FFFC
+  sta ENT_BASE+6,x
+uc_move:
+  ldx ENT_OFF
+  jsr patrol_entity
+  ldx ENT_OFF
+  rts
+
+; Phantom: floats through terrain straight toward the hero at a slow drift.
+update_phantom:
+  rep #$30
+  lda PL_X
+  sec
+  sbc ENT_BASE+2,x
+  beq ugh_x_done
+  bmi ugh_x_left
+  lda ENT_BASE+2,x
+  clc
+  adc #$0006
+  cmp #$9F80
+  bcc ugh_x_store
+  lda #$9F80
+  bra ugh_x_store
+ugh_x_left:
+  lda ENT_BASE+2,x
+  sec
+  sbc #$0006
+  bcs ugh_x_store
+  lda #$0000
+ugh_x_store:
+  sta ENT_BASE+2,x
+ugh_x_done:
+  lda PL_Y
+  sec
+  sbc ENT_BASE+4,x
+  beq ugh_y_done
+  bmi ugh_y_up
+  lda ENT_BASE+4,x
+  clc
+  adc #$0006
+  cmp #$0780
+  bcc ugh_y_store
+  lda #$0780
+  bra ugh_y_store
+ugh_y_up:
+  lda ENT_BASE+4,x
+  sec
+  sbc #$0006
+  bcs ugh_y_store
+  lda #$0000
+ugh_y_store:
+  sta ENT_BASE+4,x
+ugh_y_done:
+  rts
+
+; Bomber: beats back and forth horizontally around its marker and drops a
+; falling bomb every 80 frames.
+update_bomber:
+  rep #$30
+  lda ENT_BASE+6,x
+  bmi ubm_left
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  cmp #$9F80
+  bcc ubm_x_store
+  lda #$9F80
+  sta ENT_BASE+2,x
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+  bra ubm_x_done
+ubm_left:
+  lda ENT_BASE+2,x
+  clc
+  adc ENT_BASE+6,x
+  bcs ubm_left_ok
+  lda #$0000
+  sta ENT_BASE+2,x
+  lda #$000C
+  sta ENT_BASE+6,x
+  bra ubm_x_done
+ubm_left_ok:
+  sta ENT_BASE+2,x
+ubm_x_store:
+  lda ENT_BASE+2,x
+  sec
+  sbc ENT_BASE+10,x
+  bmi ubm_x_neg
+  cmp #$0201
+  bcc ubm_x_done
+  bra ubm_x_flip
+ubm_x_neg:
+  eor #$FFFF
+  inc a
+  cmp #$0201
+  bcc ubm_x_done
+ubm_x_flip:
+  lda ENT_BASE+6,x
+  eor #$FFFF
+  inc a
+  sta ENT_BASE+6,x
+ubm_x_done:
+  lda ENT_BASE+8,x
+  inc a
+  sta ENT_BASE+8,x
+  cmp #$0050
+  bcc ubm_done
+  lda #$0000
+  sta ENT_BASE+8,x
+  lda ENT_BASE+2,x
+  clc
+  adc #$0020
+  sta TMP_W0
+  lda ENT_BASE+4,x
+  clc
+  adc #$0060
+  sta TMP_W1
+  lda #$0000            ; zero horizontal speed marks a falling bomb
+  sta TMP_W2
+  jsr spawn_projectile
+  lda #SFX_SHOT
+  jsr sfx_play
+  ldx ENT_OFF
+ubm_done:
+  rts
+
 ; Update one active entity. X = entity offset; returns via RTS.
 update_one_entity:
   rep #$30
@@ -1836,8 +2203,28 @@ uoe_chk12:
   brl uoe_bouncer_enemy
 uoe_chk13:
   cmp #$000D
-  bne uoe_chk3
+  bne uoe_chk14
   brl uoe_flyer_enemy
+uoe_chk14:
+  cmp #$000E
+  bne uoe_chk15
+  brl uoe_hopper_enemy
+uoe_chk15:
+  cmp #$000F
+  bne uoe_chk16
+  brl uoe_spitter_enemy
+uoe_chk16:
+  cmp #$0010
+  bne uoe_chk17
+  brl uoe_charger_enemy
+uoe_chk17:
+  cmp #$0011
+  bne uoe_chk18
+  brl uoe_phantom_enemy
+uoe_chk18:
+  cmp #$0012
+  bne uoe_chk3
+  brl uoe_bomber_enemy
 uoe_chk3:
   cmp #$0003
   bne uoe_chk4
@@ -1859,6 +2246,21 @@ uoe_bouncer_enemy:
   bra uoe_enemy_after_move
 uoe_flyer_enemy:
   jsr update_flyer
+  bra uoe_enemy_after_move
+uoe_hopper_enemy:
+  jsr update_hopper
+  bra uoe_enemy_after_move
+uoe_spitter_enemy:
+  jsr update_spitter
+  bra uoe_enemy_after_move
+uoe_charger_enemy:
+  jsr update_charger
+  bra uoe_enemy_after_move
+uoe_phantom_enemy:
+  jsr update_phantom
+  bra uoe_enemy_after_move
+uoe_bomber_enemy:
+  jsr update_bomber
 uoe_enemy_after_move:
   ldx ENT_OFF
   jsr ent_touch_player
@@ -1872,12 +2274,27 @@ uoe_enemy_touch:
   lda #$0000
   sta ENT_BASE,x
   lda TMP_TILE
+  cmp #$0001
+  beq uoe_stomp_100
+  cmp #$000D
+  beq uoe_stomp_150
+  cmp #$000F
+  beq uoe_stomp_250
+  cmp #$0011
+  beq uoe_stomp_250
   cmp #$0002
   beq uoe_stomp_200
   cmp #$000C
   beq uoe_stomp_200
-  cmp #$000D
-  beq uoe_stomp_150
+  cmp #$000E
+  beq uoe_stomp_200
+  cmp #$0010
+  beq uoe_stomp_300
+  cmp #$0012
+  beq uoe_stomp_300
+  lda #$0100
+  bra uoe_stomp_score
+uoe_stomp_100:
   lda #$0100
   bra uoe_stomp_score
 uoe_stomp_150:
@@ -1885,6 +2302,12 @@ uoe_stomp_150:
   bra uoe_stomp_score
 uoe_stomp_200:
   lda #$0200
+  bra uoe_stomp_score
+uoe_stomp_250:
+  lda #$0250
+  bra uoe_stomp_score
+uoe_stomp_300:
+  lda #$0300
 uoe_stomp_score:
   jsr add_score
   lda #$FFEC
@@ -2218,6 +2641,7 @@ upj_loop:
   lda PROJ_BASE+6,x
   beq upj_next
   lda PROJ_BASE+4,x
+  beq upj_fall
   bmi upj_move_left
   lda PROJ_BASE,x
   clc
@@ -2231,6 +2655,17 @@ upj_move_left:
   bcc upj_kill
 upj_moved:
   sta PROJ_BASE,x
+  bra upj_check
+upj_fall:
+  lda PROJ_BASE+2,x
+  clc
+  adc #$000C            ; 1.5 px/frame downward
+  sta PROJ_BASE+2,x
+  cmp #$0780
+  bcs upj_kill
+upj_check:
+  ldx PROJ_PTR
+  lda PROJ_BASE,x
   lsr a
   lsr a
   lsr a
@@ -2467,6 +2902,16 @@ bhe_nonzero:
   beq bhe_check
   cmp #$000D
   beq bhe_check
+  cmp #$000E
+  beq bhe_check
+  cmp #$000F
+  beq bhe_check
+  cmp #$0010
+  beq bhe_check
+  cmp #$0011
+  beq bhe_check
+  cmp #$0012
+  beq bhe_check
   brl bhe_next
 bhe_check:
   lda TMP_W2
@@ -2507,7 +2952,21 @@ bhe_y_ok:
   beq bhe_score_100
   cmp #$000D
   beq bhe_score_150
+  cmp #$000F
+  beq bhe_score_250
+  cmp #$0011
+  beq bhe_score_250
+  cmp #$0010
+  beq bhe_score_300
+  cmp #$0012
+  beq bhe_score_300
   lda #$0200
+  bra bhe_score_add
+bhe_score_250:
+  lda #$0250
+  bra bhe_score_add
+bhe_score_300:
+  lda #$0300
   bra bhe_score_add
 bhe_score_150:
   lda #$0150
@@ -2913,7 +3372,13 @@ dw_proj_loop:
   lsr a
   lsr a
   sta SPR_Y
-  lda #$0033
+  lda PROJ_BASE+4,x
+  bne dw_proj_shot
+  lda #$0036            ; font tile 54: falling bomb
+  bra dw_proj_tile
+dw_proj_shot:
+  lda #$0033            ; font tile 51: turret shot
+dw_proj_tile:
   sta SPR_TILE
   lda #$0031
   sta SPR_ATTR
@@ -3210,7 +3675,7 @@ bo_end:
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
     'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 32).join(','),
-    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D,$0F,$10,$11',
+    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D,$0F,$10,$11,$12,$13,$14,$15,$16',
     'tile_word_tbl:', '  .word ' + tileWords.join(','),
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
