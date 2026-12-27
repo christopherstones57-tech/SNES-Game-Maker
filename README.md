@@ -9,7 +9,7 @@ Everything runs client-side and saves locally in the browser. No build step, no 
 1. Open `index.html` (or tap **Run** in FreeMilk, or launch the Windows desktop app).
 2. Tap **Test Play Game** on the home screen to jump straight into the sample cartridge in the browser emulator, or **Test Play** in the editor to test the selected stage of the game you are working on. Select any stage in Design and the editor's **Test Stage** button starts the test ROM from that stage.
 3. Pick **Platformer** or **Space Shooter** — each starts with a complete playable sample game.
-4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 60), duplicate, reorder and delete stages and to switch between them. Platformer stages are **five times longer than before (320 × 16 tiles, 5120 px wide — 20 screens)**. A live marker counter in the corner of the preview shows how many markers you have placed in the current stage (against the ROM budget of 127 for platformer or 48 for Space Shooter); it is editor-only and never written into the exported ROM. Use **Art** to repaint any tile, sprite or palette colour. Use **Music** to compose an eight-bar, 128-step lead-and-bass chiptune with the piano keyboard, preview it, and choose it as the exported track. Use **Settings** to change the project name, in-game title, starting hearts, sound effects and music.
+4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 60), duplicate, reorder and delete stages and to switch between them. Platformer stages are **five times longer than before (320 × 16 tiles, 5120 px wide — 20 screens)**. A live marker counter in the corner of the preview shows how many markers you have placed in the current stage (against the ROM budget of 127 for platformer or 48 for Space Shooter); it is editor-only and never written into the exported ROM. Use **Art** to repaint any tile, sprite or palette colour. Use **Music** to compose an eight-bar, 128-step lead-and-bass chiptune with the piano keyboard, preview it, and choose it as the exported track. Use **Settings** to change the project name, in-game title, starting hearts, sound effects and music, and to export or import a project `.json` backup.
 5. **Export ROM** — download the `.sfc` file or tap **Test in browser** to run it in an EmulatorJS-powered snes9x core (needs an internet connection on first launch).
 
 Saved games live in `localStorage`. Edits are saved automatically.
@@ -77,7 +77,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - Up to 60 stages per project; the platformer map is 320 tiles wide (5120 px) and 16 tiles tall, the shmup background is a 16×16 repeating pattern. Each stage exports up to 127 platformer entity markers or 48 shmup wave markers, and 16 moving-cloud blocks. The SNES draws at most 128 sprites in one frame, so very dense single-screen clusters still share that sprite budget with the HUD and effects.
 - One shared 16-colour background palette and one shared 16-colour sprite palette per project (64 background tile graphics).
 - In-browser play loads EmulatorJS from its CDN, so it needs a connection the first time; downloaded `.sfc` files work offline in any SNES emulator.
-- No project import/export or cloud sync yet (projects stay in this browser).
+- Projects stay in this browser unless you save a `.json` backup from Settings; there is no cloud sync.
 
 ## Windows desktop app and browser build
 

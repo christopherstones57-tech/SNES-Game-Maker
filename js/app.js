@@ -13,6 +13,8 @@ import {
 } from './render.js';
 
 const STORAGE_KEY = 'snes-game-maker-v1';
+const PROJECT_BACKUP_FORMAT = 'snes-game-maker-project';
+const PROJECT_BACKUP_VERSION = 1;
 const els = { app: document.getElementById('app'), toast: document.getElementById('toast') };
 
 let store = { version: 1, projects: [] };
@@ -377,11 +379,14 @@ function renderHome() {
   }));
 }
 
-function createFromTemplate(type) {
-  const baseName = type === 'platformer' ? 'Pixel Quest' : 'Star Raider';
+function uniqueProjectName(baseName) {
   let name = baseName, n = 2;
   while (store.projects.some(p => p.name === name)) name = `${baseName} ${n++}`;
-  const p = createProject(type, name);
+  return name;
+}
+function createFromTemplate(type) {
+  const baseName = type === 'platformer' ? 'Pixel Quest' : 'Star Raider';
+  const p = createProject(type, uniqueProjectName(baseName));
   store.projects.unshift(p);
   persistNow();
   openProject(p.id);
@@ -1410,6 +1415,14 @@ function renderSettingsPanel() {
           </div>
         </div>
         <div class="form-card">
+          <h3>Project files</h3>
+          <p class="sub">Save this game as a .json backup, or import a backup as a new project. Backups include palettes, pixel art, stages, marker behaviour, settings and music — existing games are never overwritten.</p>
+          <div class="row wrap">
+            <button class="btn" id="btnExportProject">Export Project</button>
+            <button class="btn" id="btnImportProject">Import Project</button>
+          </div>
+        </div>
+        <div class="form-card">
           <h3>Start over</h3>
           <p class="sub">Reset the stages, art and palette to this template. Your title, hearts and game name are kept.</p>
           <div class="row wrap">
@@ -1473,6 +1486,13 @@ function renderSettingsPanel() {
     ed.exportRom = null;
     markDirty();
   });
+  $('#btnExportProject').addEventListener('click', () => exportProjectBackup(p));
+  $('#btnImportProject').addEventListener('click', () => {
+    const input = document.getElementById('importFile');
+    if (!input) { toast('File import is unavailable in this browser'); return; }
+    input.value = '';
+    input.click();
+  });
   $('#btnResetTemplate').addEventListener('click', () => {
     if (!confirm('Reset the stages, pixel art and palette to the starter template?')) return;
     const fresh = createProject(p.type, p.name);
@@ -1498,10 +1518,12 @@ function renderSettingsPanel() {
 }
 
 // ---------------------------------------------------------------------------
-// Export tab
+// Project backup (JSON export / import)
 // ---------------------------------------------------------------------------
-function saveBytes(bytes, fileName) {
-  const blob = new Blob([bytes], { type: 'application/octet-stream' });
+function safeProjectFileName(name) {
+  return (name || 'snes-game').replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '_') || 'snes-game';
+}
+function downloadBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = fileName;
@@ -1510,7 +1532,80 @@ function saveBytes(bytes, fileName) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+function saveBytes(bytes, fileName) {
+  downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), fileName);
+}
+function exportProjectBackup(project) {
+  const backup = {
+    format: PROJECT_BACKUP_FORMAT,
+    version: PROJECT_BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    project,
+  };
+  const fileName = `${safeProjectFileName(project.name)}-project.json`;
+  downloadBlob(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }), fileName);
+  toast(`${fileName} downloaded`);
+}
+function projectFromBackup(parsed) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('The file is not a project backup.');
+  }
+  if (parsed.format !== undefined && parsed.format !== PROJECT_BACKUP_FORMAT) {
+    throw new Error('The file is not a SNES Game Maker project backup.');
+  }
+  const wrapped = parsed.project && typeof parsed.project === 'object' && !Array.isArray(parsed.project) && parsed.type === undefined;
+  const raw = wrapped ? parsed.project : parsed;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('The file does not contain a project.');
+  }
+  const hasType = raw.type === 'platformer' || raw.type === 'shmup';
+  const hasContent = Array.isArray(raw.levels) || Array.isArray(raw.tiles) || !!raw.level;
+  if (!hasType || !hasContent) throw new Error('The file does not contain a game project.');
+  return raw;
+}
+function importProjectBackup(text) {
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch (e) { throw new Error('The file is not valid JSON.'); }
+  const imported = normalizeProject(projectFromBackup(parsed));
+  if (!imported) throw new Error('The file does not contain a project.');
+  let id = typeof imported.id === 'string' && imported.id.trim() ? imported.id : '';
+  while (!id || store.projects.some(p => p.id === id)) {
+    id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  imported.id = id;
+  imported.name = uniqueProjectName(imported.name);
+  imported.updatedAt = Date.now();
+  store.projects.unshift(imported);
+  persistNow();
+  return imported;
+}
+function readFileText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read the file.'));
+    reader.readAsText(file);
+  });
+}
+async function handleProjectImportFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const text = await readFileText(file);
+    const imported = importProjectBackup(text);
+    openProject(imported.id);
+    toast(`Imported "${imported.name}"`);
+  } catch (e) {
+    toast(`Import failed: ${e.message || 'Could not import that file'}`);
+  } finally {
+    input.value = '';
+  }
+}
 
+// ---------------------------------------------------------------------------
+// Export tab
+// ---------------------------------------------------------------------------
 function renderExportPanel() {
   const p = current(); const host = $('#panelHost'); const info = TYPE_INFO[p.type];
   let built = null, err = null;
@@ -1801,6 +1896,8 @@ function openEmulatorModal(built) {
 // ---------------------------------------------------------------------------
 function init() {
   loadStore();
+  const importInput = document.getElementById('importFile');
+  if (importInput) importInput.addEventListener('change', () => handleProjectImportFile(importInput));
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && emulatorModal) closeEmulatorModal(); });
   window.addEventListener('beforeunload', () => { clearTimeout(saveTimer); persistNow(); });
   renderHome();
