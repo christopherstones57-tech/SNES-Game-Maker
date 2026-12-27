@@ -84,8 +84,8 @@ export function buildPlatformerSource(project, asset) {
 .equ SPIKE_TMR  $A0
 .equ SPIKE_PENDING $A2
 .equ DEATH_TMR  $A4
-.equ ENT_END    $AC
-.equ MOVERS_FLAG $AE
+.equ ENT_END    $B0
+.equ MOVERS_FLAG $B2
 .equ DEATH_FRAMES 100
 .equ SPIKE_DOWN_TIME 90
 .equ SPIKE_UP_TIME 90

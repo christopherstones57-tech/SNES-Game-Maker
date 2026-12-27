@@ -47,7 +47,7 @@ export const COMMON_DEFS = `
 .equ SFX_TOGGLE $72
 .equ APU_TICK   $74
 .equ MUSIC_TOGGLE $76
-.equ OAM_PREV   $AA
+.equ OAM_PREV   $B4
 
 ; ---- WRAM buffers ----
 .equ OAM_BUF    $0200
