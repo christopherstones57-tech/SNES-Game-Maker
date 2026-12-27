@@ -34,7 +34,7 @@ export function analyzeProject(project) {
       if (count(5) > 1) warnings.push(`${pre}More than one Goal flag placed — every flag counts as a goal.`);
       let total = 0;
       for (const v of L.entities) if (v) total++;
-      if (total > 63) warnings.push(`${pre}This level has ${total} entity markers; the SNES engine exports the first 63. Remove a few enemies or coins.`);
+      if (total > 127) warnings.push(`${pre}This level has ${total} entity markers; the SNES engine exports the first 127. Remove a few enemies or coins.`);
       let platformTiles = 0;
       for (let i = 0; i < L.tiles.length; i++) if (L.tiles[i] && project.tiles[L.tiles[i]]?.solid) platformTiles++;
       if (platformTiles < 8) warnings.push(`${pre}Very little solid ground — add terrain so the hero has something to stand on.`);
@@ -95,7 +95,7 @@ export function buildRom(project, { includeSource = false } = {}) {
       blob.set(buildTilemapPlatformer(level), 0);
       blob.set(buildCollision(project, level), PLATFORMER_OFF_COLLISION);
       const sp = buildPlatformerSpawns(project, level);
-      blob.set(sp.bytes.subarray(0, 0x200), PLATFORMER_OFF_SPAWNS);
+      blob.set(sp.bytes.subarray(0, PLATFORMER_OFF_CLOUDS - PLATFORMER_OFF_SPAWNS), PLATFORMER_OFF_SPAWNS);
       const cl = buildPlatformerClouds(level);
       blob.set(cl.bytes.subarray(0, 0x40), PLATFORMER_OFF_CLOUDS);
     } else {

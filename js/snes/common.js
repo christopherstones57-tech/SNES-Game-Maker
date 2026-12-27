@@ -55,7 +55,6 @@ export const COMMON_DEFS = `
 .equ PB_BASE    $0700
 .equ EB_BASE    $0740
 .equ STAGE_WORK $0900
-.equ STAGE_COLL $0B00
 .equ NMI_ACTIVE $01F0  ; nonzero while the NMI handler is running
 
 ; ---- Controller bits ----

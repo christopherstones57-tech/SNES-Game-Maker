@@ -62,8 +62,11 @@ export function buildPlatformerSource(project, asset) {
 .equ COL_BUF    $0180
 .equ POP_BASE   $0190
 .equ BULLET_BASE $01D0
-.equ REBUILD_BUF $0900
+.equ REBUILD_BUF $0D00
+.equ STAGE_COLL $3000          ; collision map lives in upper WRAM (bank $7E)
 .equ CLOUD_BUF  $1F00
+.equ SPAWN_PTR  $A6
+.equ SPAWN_REC  $A8
 .equ REBUILD_PHASE $84
 .equ RBD_FIRST  $86
 .equ RBD_VT     $88
@@ -161,8 +164,9 @@ ns_more:
   jsr end_blank
   rts
 
-; Upload the current stage's collision map, spawn table and moving-cloud table
-; into WRAM and remember where its tilemap lives. Must run with the screen blanked.
+; Upload the current stage's collision map and moving-cloud table into WRAM
+; and remember where its tilemap and spawn records live. Must run with the
+; screen blanked.
 stage_upload:
   rep #$30
   lda STAGE_NUM
@@ -175,7 +179,7 @@ stage_upload:
   rep #$20
   lda stage_dma_tbl+2,x
   sta STAGE_PTR
-  ; collision map (5120 bytes) -> WRAM STAGE_COLL
+  ; collision map (5120 bytes) -> upper WRAM STAGE_COLL
   clc
   adc #$1400
   sta DMA_SRC
@@ -188,24 +192,10 @@ stage_upload:
   lda #STAGE_COLL
   sta TMP_W0
   jsr copy_to_wram
-  ; spawn table (512 bytes) -> WRAM STAGE_WORK
-  lda STAGE_PTR
-  clc
-  adc #$2800
-  sta DMA_SRC
-  sep #$20
-  lda STAGE_BANK
-  sta DMA_SRC+2
-  rep #$20
-  lda #$0200
-  sta DMA_LEN
-  lda #STAGE_WORK
-  sta TMP_W0
-  jsr copy_to_wram
   ; moving-cloud table (64 bytes) -> WRAM CLOUD_BUF
   lda STAGE_PTR
   clc
-  adc #$2A00
+  adc #$2C00
   sta DMA_SRC
   sep #$20
   lda STAGE_BANK
@@ -403,7 +393,7 @@ vs_done:
 ; as BG map words during the respawn frame, then copied into their VRAM ring
 ; slots by DMA inside the next vblank (and the 16 margin columns one frame
 ; later), so the display is never blanked while respawning.
-; REBUILD_BUF ($0900-$0AFF) reuses STAGE_WORK once the stage has been loaded.
+; REBUILD_BUF ($0D00-$0EFF) sits above the 128 entity slots.
 ; ---------------------------------------------------------------------------
 ; Stage one map column into RBD_PTR as 16 BG map words (32 bytes, little-endian).
 ; Inputs: A16 = global tile column, RBD_PTR = WRAM destination. Preserves X, Y.
@@ -673,7 +663,7 @@ pl_zero_loop:
   sta ENT_BASE,x
   inx
   inx
-  cpx #$0400
+  cpx #$0800
   bne pl_zero_loop
   ; clear turret projectiles (16 slots x 8 bytes)
   lda #$0000
@@ -704,10 +694,25 @@ pl_zero_bullets:
   inx
   cpx #$0020
   bne pl_zero_bullets
-  ldy #$0000
+  lda STAGE_PTR
+  clc
+  adc #$2800
+  sta SPAWN_PTR
   ldx #$0000
 pl_spawn_loop:
-  lda STAGE_WORK,y
+  ; Stream the next 8-byte spawn record from the stage bank into DP.
+  lda SPAWN_PTR
+  sta DMA_SRC
+  sep #$20
+  lda STAGE_BANK
+  sta DMA_SRC+2
+  rep #$20
+  lda #$0008
+  sta DMA_LEN
+  lda #SPAWN_REC
+  sta TMP_W0
+  jsr copy_to_wram
+  lda SPAWN_REC
   and #$00FF
   bne pl_spawn_has
   brl pl_spawn_done
@@ -718,17 +723,17 @@ pl_spawn_has:
 pl_spawn_not_start:
   ; store active entity record (pixel coords -> 3-bit fixed point)
   sta ENT_BASE,x
-  lda STAGE_WORK+2,y
+  lda SPAWN_REC+2
   asl a
   asl a
   asl a
   sta ENT_BASE+2,x
-  lda STAGE_WORK+4,y
+  lda SPAWN_REC+4
   asl a
   asl a
   asl a
   sta ENT_BASE+4,x
-  lda STAGE_WORK+6,y
+  lda SPAWN_REC+6
   sta ENT_BASE+14,x
   lda ENT_BASE,x
   cmp #$0001
@@ -794,21 +799,21 @@ pl_spawn_advance:
   tax
   bra pl_spawn_next
 pl_spawn_start:
-  lda STAGE_WORK+2,y
+  lda SPAWN_REC+2
   asl a
   asl a
   asl a
   sta START_X
-  lda STAGE_WORK+4,y
+  lda SPAWN_REC+4
   asl a
   asl a
   asl a
   sta START_Y
 pl_spawn_next:
-  tya
+  lda SPAWN_PTR
   clc
   adc #$0008
-  tay
+  sta SPAWN_PTR
   brl pl_spawn_loop
 pl_spawn_done:
   lda START_X
@@ -1006,8 +1011,13 @@ get_collision:
   clc
   adc TMP_ROW
   tax
+  phb
   sep #$20
+  lda #$7E
+  pha
+  plb
   lda STAGE_COLL,x
+  plb
   rep #$20
   and #$00FF
   rts
@@ -1058,7 +1068,7 @@ ump_next:
   clc
   adc #$0010
   tax
-  cpx #$0400
+  cpx #$0800
   bne ump_loop
   rts
 
@@ -1243,7 +1253,7 @@ cpl_next:
   clc
   adc #$0010
   tax
-  cpx #$0400
+  cpx #$0800
   bne cpl_loop
   lda #$0000
   rts
@@ -2440,7 +2450,7 @@ uoe_cp_clear_next:
   clc
   adc #$0010
   tay
-  cpy #$0400
+  cpy #$0800
   bne uoe_cp_clear
   ldx ENT_OFF
   lda #$0001
@@ -2547,7 +2557,11 @@ hit_coin_block:
   clc
   adc TMP_ROW
   tax
+  phb
   sep #$20
+  lda #$7E
+  pha
+  plb
   lda STAGE_COLL,x
   and #$F8              ; coins left in this block
   beq hcb_empty
@@ -2558,6 +2572,7 @@ hit_coin_block:
   and #$07
   ora TMP_FLAG
   sta STAGE_COLL,x
+  plb
   rep #$20
   ldy #$0000
 hcb_find:
@@ -2597,6 +2612,7 @@ hcb_score:
   jsr sfx_play
   rts
 hcb_empty:
+  plb
   rep #$20
   rts
 
@@ -2984,7 +3000,7 @@ bhe_next:
   clc
   adc #$0010
   tay
-  cpy #$0400
+  cpy #$0800
   beq bhe_done
   brl bhe_loop
 bhe_done:
@@ -3006,7 +3022,7 @@ ue_next:
   clc
   adc #$0010
   tax
-  cpx #$0400
+  cpx #$0800
   bne ue_loop
   rts
 
@@ -3353,7 +3369,7 @@ dw_ent_next:
   clc
   adc #$0010
   tax
-  cpx #$0400
+  cpx #$0800
   bne dw_ent_loop
   ; turret projectiles (8x8 font tile 51)
   ldx #$0000

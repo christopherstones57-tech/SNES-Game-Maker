@@ -824,7 +824,7 @@ function updateMarkerCounter() {
   const L = activeLevel(p);
   let count = 0;
   for (let i = 0; i < L.entities.length; i++) if (L.entities[i]) count++;
-  const limit = p.type === 'shmup' ? 48 : 63;
+  const limit = p.type === 'shmup' ? 48 : 127;
   const label = p.type === 'shmup' ? 'Wave markers' : 'Markers';
   el.classList.toggle('over', count > limit);
   el.innerHTML = `<span>${label}</span><strong>${count}</strong><span>/ ${limit}</span>`;
@@ -1017,7 +1017,7 @@ function renderBrushPanel() {
     <div class="legend-list">
       <div><span class="legend-dot" style="background:var(--green)"></span>Solid tile — blocks movement</div>
       <div><span class="legend-dot" style="background:var(--gold)"></span>Hazard tile — costs a heart</div>
-      <div><span class="legend-dot" style="background:var(--violet-2)"></span>Only ${p.type === 'shmup' ? '48 enemy' : '63 entity'} markers fit in a ROM</div>
+      <div><span class="legend-dot" style="background:var(--violet-2)"></span>Only ${p.type === 'shmup' ? '48 enemy' : '127 entity'} markers fit in a ROM</div>
     </div>`;
 
   // Paint tiny previews.
