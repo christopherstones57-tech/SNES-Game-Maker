@@ -29,6 +29,7 @@ export function buildShmupSource(project, asset) {
 .equ BOSS_BY      $68
 .equ BOSS_VX      $6A
 .equ BOSS_VY      $6C
+.equ ENT_END      $78
 .equ TITLE_X      ${asset.centers.title}
 .equ PROMPT_X     ${asset.centers.prompt}
 .equ WIN_X        ${asset.centers.win}
@@ -54,6 +55,8 @@ vblank_stream:
 
 game_init:
   rep #$30
+  lda #$0080
+  sta OAM_PREV
   lda #$0000
   sta SCORE_B
   sta SCORE_B+2
@@ -159,6 +162,7 @@ shs_lives_ok:
   sta WAVE_PTR
   sta SH_INV
   sta SH_FIRE
+  sta ENT_END
   ; clear entities (512 bytes)
   lda #$0000
   ldx #$0000
@@ -386,6 +390,13 @@ swo_find:
   bne swo_find
   rts
 swo_free:
+  tya
+  clc
+  adc #$0010
+  cmp ENT_END
+  bcc swo_hi_ok
+  sta ENT_END
+swo_hi_ok:
   lda STAGE_WORK,x
   and #$00FF
   sta TMP_FLAG
@@ -1117,6 +1128,8 @@ update_one_pb:
   sta PB_BASE+2,x
   ldx #$0000
 opb_ent_loop:
+  cpx ENT_END
+  beq opb_ent_done
   stx CUR_ENT
   lda ENT_BASE,x
   and #$00FF
@@ -1137,8 +1150,8 @@ opb_ent_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
-  bne opb_ent_loop
+  bra opb_ent_loop
+opb_ent_done:
   rts
 opb_kill:
   ldx CUR_PB
@@ -1283,6 +1296,9 @@ uoe2_done:
 update_entities_sh:
   rep #$30
   ldx #$0000
+  cpx ENT_END
+  bne ues_loop
+  rts
 ues_loop:
   stx CUR_ENT
   lda ENT_BASE,x
@@ -1295,7 +1311,7 @@ ues_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
+  cpx ENT_END
   bne ues_loop
   rts
 
@@ -1304,6 +1320,8 @@ count_enemies:
   lda #$0000
   sta TMP_W0
   ldx #$0000
+  cpx ENT_END
+  beq ce_done
 ce_loop:
   lda ENT_BASE,x
   and #$00FF
@@ -1316,8 +1334,9 @@ ce_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
+  cpx ENT_END
   bne ce_loop
+ce_done:
   lda TMP_W0
   rts
 
@@ -1436,6 +1455,9 @@ draw_world_sh:
   jsr draw_ship_sh
   ; enemies
   ldx #$0000
+  cpx ENT_END
+  bne dws_ent_loop
+  brl dws_ent_done
 dws_ent_loop:
   lda ENT_BASE,x
   and #$00FF
@@ -1471,8 +1493,9 @@ dws_ent_next:
   clc
   adc #$0010
   tax
-  cpx #$0200
+  cpx ENT_END
   bne dws_ent_loop
+dws_ent_done:
   ; player bullets (8x8, second tile table, tile 50)
   ldx #$0000
 dws_pb_loop:
@@ -1618,6 +1641,8 @@ draw_boss_bar:
   bne dbb_done
   ldx #$0000
 dbb_find:
+  cpx ENT_END
+  beq dbb_missing
   lda ENT_BASE,x
   and #$00FF
   cmp #$0006
@@ -1626,8 +1651,8 @@ dbb_find:
   clc
   adc #$0010
   tax
-  cpx #$0200
-  bne dbb_find
+  bra dbb_find
+dbb_missing:
   rts
 dbb_found:
   lda ENT_BASE+10,x
@@ -1682,7 +1707,12 @@ draw_title_text:
 
 build_oam:
   rep #$30
-  jsr reset_oam
+  jsr oam_begin
+  jsr build_oam_draw
+  jsr oam_trim
+  rts
+build_oam_draw:
+  rep #$30
   lda GAME_STATE
   cmp #STATE_TITLE
   bne bo2_not_title

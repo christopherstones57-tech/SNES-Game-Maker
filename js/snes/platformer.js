@@ -84,6 +84,8 @@ export function buildPlatformerSource(project, asset) {
 .equ SPIKE_TMR  $A0
 .equ SPIKE_PENDING $A2
 .equ DEATH_TMR  $A4
+.equ ENT_END    $AC
+.equ MOVERS_FLAG $AE
 .equ DEATH_FRAMES 100
 .equ SPIKE_DOWN_TIME 90
 .equ SPIKE_UP_TIME 90
@@ -108,6 +110,8 @@ export function buildPlatformerSource(project, asset) {
 ; ===========================================================================
 game_init:
   rep #$30
+  lda #$0080
+  sta OAM_PREV
   lda #$0000
   sta SCORE_B
   sta SCORE_B+2
@@ -658,6 +662,8 @@ pl_lives_ok:
   lda #$0600
   sta START_Y
   lda #$0000
+  sta MOVERS_FLAG
+  sta ENT_END
   ldx #$0000
 pl_zero_loop:
   sta ENT_BASE,x
@@ -816,6 +822,7 @@ pl_spawn_next:
   sta SPAWN_PTR
   brl pl_spawn_loop
 pl_spawn_done:
+  stx ENT_END
   lda START_X
   sta RESP_X
   lda START_Y
@@ -919,6 +926,8 @@ init_bomber:
 ; X = entity offset.
 init_moving_platform:
   rep #$30
+  lda #$0001
+  sta MOVERS_FLAG
   lda ENT_BASE+14,x
   lsr a
   lsr a
@@ -994,7 +1003,8 @@ imp_v_ok:
 ; Collision helpers
 ; ---------------------------------------------------------------------------
 ; get_collision: TMP_COL/TMP_ROW cell -> A16 = collision flags (0 outside map).
-; Collision map is column-major: index = col * 16 + row.
+; Collision map is column-major: index = col * 16 + row. Gameplay runs with
+; DBR = $7E so the upper-WRAM map is addressed directly with no bank switch.
 get_collision:
   rep #$20
   lda TMP_ROW
@@ -1011,14 +1021,7 @@ get_collision:
   clc
   adc TMP_ROW
   tax
-  phb
-  sep #$20
-  lda #$7E
-  pha
-  plb
   lda STAGE_COLL,x
-  plb
-  rep #$20
   and #$00FF
   rts
 gc_outside:
@@ -1056,7 +1059,11 @@ solid_at_px:
 ; Update every moving platform and carry the player when standing on one.
 update_moving_platforms:
   rep #$30
+  lda MOVERS_FLAG
+  beq ump_done
   ldx #$0000
+  cpx ENT_END
+  beq ump_done
 ump_loop:
   lda ENT_BASE,x
   and #$00FF
@@ -1068,8 +1075,9 @@ ump_next:
   clc
   adc #$0010
   tax
-  cpx #$0800
+  cpx ENT_END
   bne ump_loop
+ump_done:
   rts
 
 ; Move one moving platform between its two endpoints and carry a rider.
@@ -1205,6 +1213,17 @@ mop_done:
 ; Returns A16 = 1 (and zero flag clear) when it landed.
 check_platform_landing:
   rep #$30
+  lda MOVERS_FLAG
+  bne cpl_movers
+  lda #$0000
+  rts
+cpl_movers:
+  ldx #$0000
+  cpx ENT_END
+  bne cpl_start
+  lda #$0000
+  rts
+cpl_start:
   lda PL_Y
   clc
   adc #$0070
@@ -1212,7 +1231,6 @@ check_platform_landing:
   sec
   sbc PL_VY
   sta TMP_W1
-  ldx #$0000
 cpl_loop:
   lda ENT_BASE,x
   and #$00FF
@@ -1253,7 +1271,7 @@ cpl_next:
   clc
   adc #$0010
   tax
-  cpx #$0800
+  cpx ENT_END
   bne cpl_loop
   lda #$0000
   rts
@@ -2439,6 +2457,8 @@ uoe_checkpoint:
   ; claim it: clear every checkpoint, then light this one as the respawn point
   ldy #$0000
 uoe_cp_clear:
+  cpy ENT_END
+  beq uoe_cp_cleared
   lda ENT_BASE,y
   and #$00FF
   cmp #$000A
@@ -2450,8 +2470,8 @@ uoe_cp_clear_next:
   clc
   adc #$0010
   tay
-  cpy #$0800
-  bne uoe_cp_clear
+  bra uoe_cp_clear
+uoe_cp_cleared:
   ldx ENT_OFF
   lda #$0001
   sta ENT_BASE+12,x
@@ -2557,11 +2577,7 @@ hit_coin_block:
   clc
   adc TMP_ROW
   tax
-  phb
   sep #$20
-  lda #$7E
-  pha
-  plb
   lda STAGE_COLL,x
   and #$F8              ; coins left in this block
   beq hcb_empty
@@ -2572,7 +2588,6 @@ hit_coin_block:
   and #$07
   ora TMP_FLAG
   sta STAGE_COLL,x
-  plb
   rep #$20
   ldy #$0000
 hcb_find:
@@ -2612,7 +2627,6 @@ hcb_score:
   jsr sfx_play
   rts
 hcb_empty:
-  plb
   rep #$20
   rts
 
@@ -2902,6 +2916,10 @@ bullet_hits_entity:
   lda BULLET_BASE+2,x
   sta TMP_W3
   ldy #$0000
+  cpy ENT_END
+  bne bhe_loop
+  lda #$0000
+  rts
 bhe_loop:
   lda ENT_BASE,y
   and #$00FF
@@ -3000,7 +3018,7 @@ bhe_next:
   clc
   adc #$0010
   tay
-  cpy #$0800
+  cpy ENT_END
   beq bhe_done
   brl bhe_loop
 bhe_done:
@@ -3010,11 +3028,29 @@ bhe_done:
 update_entities:
   rep #$30
   ldx #$0000
+  cpx ENT_END
+  bne ue_loop
+  rts
 ue_loop:
   stx ENT_OFF
   lda ENT_BASE,x
   and #$00FF
   beq ue_next
+  ; Skip entities well outside the camera window until they come near.
+  lda ENT_BASE+2,x
+  lsr a
+  lsr a
+  lsr a
+  sec
+  sbc CAM_X
+  bmi ue_off_left
+  cmp #$0120
+  bcs ue_next
+  bra ue_update
+ue_off_left:
+  cmp #$FFE0
+  bcc ue_next
+ue_update:
   jsr update_one_entity
   ldx ENT_OFF
 ue_next:
@@ -3022,7 +3058,7 @@ ue_next:
   clc
   adc #$0010
   tax
-  cpx #$0800
+  cpx ENT_END
   bne ue_loop
   rts
 
@@ -3097,6 +3133,12 @@ usp_store_tmr:
 
 update_playing:
   rep #$30
+  phb
+  sep #$20
+  lda #$7E
+  pha
+  plb
+  rep #$20
   jsr update_spikes
   jsr update_moving_platforms
   jsr update_hero_shooting
@@ -3260,6 +3302,7 @@ up_after_hazard:
   bne up_done
   jsr update_projectiles
 up_done:
+  plb
   rts
 
 ; ---------------------------------------------------------------------------
@@ -3313,6 +3356,9 @@ dw_attr_ready:
   rep #$20
 dw_entities:
   ldx #$0000
+  cpx ENT_END
+  bne dw_ent_loop
+  brl dw_ent_done
 dw_ent_loop:
   lda ENT_BASE,x
   and #$00FF
@@ -3369,8 +3415,9 @@ dw_ent_next:
   clc
   adc #$0010
   tax
-  cpx #$0800
+  cpx ENT_END
   bne dw_ent_loop
+dw_ent_done:
   ; turret projectiles (8x8 font tile 51)
   ldx #$0000
 dw_proj_loop:
@@ -3542,12 +3589,17 @@ dc_done:
 
 build_oam:
   rep #$30
+  jsr oam_begin
+  jsr build_oam_draw
+  jsr oam_trim
+  rts
+build_oam_draw:
+  rep #$30
   lda REBUILD_PHASE
   cmp #$0002
   bne bo_no_stage_b
   jsr rebuild_stage_b
 bo_no_stage_b:
-  jsr reset_oam
   jsr update_camera
   jsr draw_clouds
   lda GAME_STATE

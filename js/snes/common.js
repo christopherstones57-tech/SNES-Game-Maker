@@ -47,6 +47,7 @@ export const COMMON_DEFS = `
 .equ SFX_TOGGLE $72
 .equ APU_TICK   $74
 .equ MUSIC_TOGGLE $76
+.equ OAM_PREV   $AA
 
 ; ---- WRAM buffers ----
 .equ OAM_BUF    $0200
@@ -404,14 +405,38 @@ read_pad_edges:
 ; ---------------------------------------------------------------------------
 ; Shadow OAM construction helpers
 ; ---------------------------------------------------------------------------
-reset_oam:
+; oam_begin: reset the shadow OAM write cursor and clear the high-bit table.
+oam_begin:
   rep #$30
   lda #$0000
   sta OAM_IDX
-  lda #$F000
   ldx #$0000
-  ldy #$0080
-reset_oam_loop:
+  lda #$0000
+oam_begin_hi:
+  sta OAM_HI,x
+  inx
+  inx
+  cpx #$0020
+  bne oam_begin_hi
+  rts
+
+; oam_trim: hide unused entries left over from the previous frame. Only the
+; range between this frame's sprite count and the previous frame's count is
+; cleared, instead of rewriting all 128 shadow entries every frame.
+oam_trim:
+  rep #$30
+  lda OAM_IDX
+  cmp OAM_PREV
+  bcs oam_trim_store
+  asl a
+  asl a
+  tax
+  lda OAM_PREV
+  sec
+  sbc OAM_IDX
+  sta TMP_W0
+  lda #$F000
+oam_trim_loop:
   sta OAM_BUF,x
   lda #$0000
   sta OAM_BUF+2,x
@@ -420,17 +445,11 @@ reset_oam_loop:
   inx
   inx
   inx
-  dey
-  bne reset_oam_loop
-  lda #$0000
-  ldx #$0000
-  ldy #$0010
-reset_oam_hi_loop:
-  sta OAM_HI,x
-  inx
-  inx
-  dey
-  bne reset_oam_hi_loop
+  dec TMP_W0
+  bne oam_trim_loop
+oam_trim_store:
+  lda OAM_IDX
+  sta OAM_PREV
   rts
 
 ; add_spr8: places an 8x8 sprite. Inputs SPR_X, SPR_Y, SPR_TILE, SPR_ATTR.
