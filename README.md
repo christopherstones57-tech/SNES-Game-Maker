@@ -1,6 +1,6 @@
 # SNES Game Maker
 
-Version 0.37.0
+Version 0.38.0
 
 A self-contained, mobile-friendly studio for building real Super Nintendo games in the browser. Design a side-scrolling platformer or a vertical shoot 'em up, paint your own 16×16 pixel art, and export a finished **1 MiB (8 Mbit) LoROM `.sfc` ROM** that boots in Snes9x, bsnes/higan, Mesen-S, RetroArch, SNES9x EX+ and flash cartridges — no BIOS, patcher or toolchain needed.
 

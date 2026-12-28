@@ -15,7 +15,7 @@ import {
 } from './render.js';
 
 const STORAGE_KEY = 'snes-game-maker-v1';
-const APP_VERSION = '0.37.0';
+const APP_VERSION = '0.38.0';
 const PROJECT_BACKUP_FORMAT = 'snes-game-maker-project';
 const PROJECT_BACKUP_VERSION = 1;
 const els = { app: document.getElementById('app'), toast: document.getElementById('toast') };
