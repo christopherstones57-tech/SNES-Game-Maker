@@ -1380,6 +1380,8 @@ export function createStarterStage(type, stageNum = 0) {
 
 export function createProject(type, name, singleStage = false) {
   const isPlatformer = type === 'platformer';
+  const title = isPlatformer ? 'PIXEL QUEST' : 'STAR RAIDER';
+  const gameCode = (title.replace(/[^A-Z0-9]/g, '') + 'GAM').slice(0, 3);
   const project = {
     version: 1,
     id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -1388,8 +1390,8 @@ export function createProject(type, name, singleStage = false) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     settings: isPlatformer
-      ? { title: 'PIXEL QUEST', lives: 3, sfx: true, music: MUSIC_OPTIONS.platformer.id }
-      : { title: 'STAR RAIDER', lives: 3, scrollSpeed: 1, sfx: true, music: MUSIC_OPTIONS.shmup.id },
+      ? { title, maker: '01', gameCode, revision: 0, region: 1, releaseDate: '', lives: 3, sfx: true, music: MUSIC_OPTIONS.platformer.id }
+      : { title, maker: '01', gameCode, revision: 0, region: 1, releaseDate: '', lives: 3, scrollSpeed: 1, sfx: true, music: MUSIC_OPTIONS.shmup.id },
     palettes: {
       bg: PALETTES[type].bg.slice(),
       spr: PALETTES[type].spr.slice(),

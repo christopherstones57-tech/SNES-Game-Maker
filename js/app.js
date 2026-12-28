@@ -5,6 +5,7 @@ import {
 } from './art.js';
 import { cleanTitle } from './font.js';
 import { buildRom, analyzeProject } from './snes/rom.js';
+import { ROM_REGIONS, MAX_REVISION, normalizeRomSettings, normalizeHeaderCode, gameCodeFromTitle, regionDef } from './snes/header.js';
 import { normalizeChiptune, createStarterChiptune } from './snes/spc.js';
 import { renderMusicPanel } from './music.js';
 import { createDemoProject } from './demo.js';
@@ -235,6 +236,7 @@ function normalizeProject(raw) {
   };
   out.settings.lives = clamp(parseInt(out.settings.lives, 10) || 3, 1, 9);
   out.settings.title = typeof out.settings.title === 'string' ? out.settings.title : base.settings.title;
+  Object.assign(out.settings, normalizeRomSettings(out.settings, out.settings.title || out.name));
   out.settings.sfx = out.settings.sfx !== false;
   const rawMusic = raw.settings ? raw.settings.music : undefined;
   out.settings.music = (rawMusic === 'off' || rawMusic === false) ? 'off'
@@ -1387,6 +1389,10 @@ function bindPixelCanvas(canvas) {
 function renderSettingsPanel() {
   const p = current(); const host = $('#panelHost'); const info = TYPE_INFO[p.type];
   const isPlatformer = p.type === 'platformer';
+  const romMeta = normalizeRomSettings(p.settings, p.name);
+  const romRegion = regionDef(romMeta.region);
+  const regionOptions = ROM_REGIONS.map(r => `<option value="${r.code}" ${r.code === romRegion.code ? 'selected' : ''}>${escapeHtml(r.label)}${r.pal ? ' (PAL)' : ''}</option>`).join('');
+  const revisionOptions = Array.from({ length: MAX_REVISION + 1 }, (_, i) => `<option value="${i}" ${romMeta.revision === i ? 'selected' : ''}>1.${i}</option>`).join('');
   host.innerHTML = `<div class="tab-panel"><div class="panel-scroll">
     <div class="two-col">
       <div class="stack">
@@ -1398,6 +1404,17 @@ function renderSettingsPanel() {
             <div class="field full"><label for="setGameTitle">In-game title</label><input class="input" id="setGameTitle" maxlength="21" value="${escapeHtml(p.settings.title)}" placeholder="MY SNES GAME" autocomplete="off" spellcheck="false"><span class="hint small" id="titleCount">${String(p.settings.title || '').length}/21 characters · shown on the title screen and in the ROM header</span></div>
             <div class="field"><label for="setLives">Starting hearts</label><select class="input" id="setLives">${Array.from({ length: 9 }, (_, i) => `<option value="${i + 1}" ${Number(p.settings.lives) === i + 1 ? 'selected' : ''}>${i + 1} ${i === 0 ? 'heart' : 'hearts'}</option>`).join('')}</select></div>
             <div class="field"><label>Game type</label><div class="input" style="display:flex;align-items:center">${info.label}</div></div>
+          </div>
+        </div>
+        <div class="form-card">
+          <h3>Cartridge properties</h3>
+          <p class="sub">Written into the ROM header so emulators show your game's maker, code, revision and region instead of “Unknown”.</p>
+          <div class="form-grid">
+            <div class="field"><label for="setMaker">Maker code</label><input class="input" id="setMaker" maxlength="2" value="${escapeHtml(romMeta.maker)}" placeholder="01" autocomplete="off" spellcheck="false"><span class="hint small">2 characters (A–Z, 0–9) shown as the maker in emulators. Numeric codes match Nintendo's licensee list (01 = Nintendo, 08 = Capcom); your own letters show as your tag.</span></div>
+            <div class="field"><label for="setGameCode">Game code</label><input class="input" id="setGameCode" maxlength="3" value="${escapeHtml(romMeta.gameCode)}" placeholder="GAM" autocomplete="off" spellcheck="false"><span class="hint small" id="gameCodeHint">${escapeHtml(romMeta.gameCode + romRegion.letter)} in the ROM header · the last letter follows the region (${escapeHtml(romRegion.letter)}).</span></div>
+            <div class="field"><label for="setRevision">Revision</label><select class="input" id="setRevision">${revisionOptions}</select></div>
+            <div class="field"><label for="setRegion">Region</label><select class="input" id="setRegion">${regionOptions}</select><span class="hint small">PAL regions run at 50 Hz in emulators — slightly slower than NTSC.</span></div>
+            <div class="field full"><label for="setReleaseDate">Release date</label><div class="row"><input class="input" type="date" id="setReleaseDate" value="${escapeHtml(romMeta.releaseDate)}" style="flex:1"><button class="btn btn-sm" id="btnClearReleaseDate" type="button">Clear</button></div><span class="hint small">Optional — carried in the ROM's spare header bytes and listed in Export details.</span></div>
           </div>
         </div>
         <div class="form-card">
@@ -1477,6 +1494,66 @@ function renderSettingsPanel() {
     p.settings.title = v;
     const c = $('#titleCount');
     if (c) c.textContent = `${v.length}/21 characters · shown on the title screen and in the ROM header`;
+    markDirty();
+  });
+  const gameCodeHint = $('#gameCodeHint');
+  const refreshGameCodeHint = () => {
+    if (!gameCodeHint) return;
+    const reg = regionDef(p.settings.region);
+    gameCodeHint.textContent = `${p.settings.gameCode}${reg.letter} in the ROM header · the last letter follows the region (${reg.letter}).`;
+  };
+  const makerInput = $('#setMaker');
+  makerInput.addEventListener('input', () => {
+    const cleaned = makerInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2);
+    if (makerInput.value !== cleaned) makerInput.value = cleaned;
+    p.settings.maker = normalizeHeaderCode(cleaned, 2, '01');
+    ed.exportRom = null;
+    markDirty();
+  });
+  makerInput.addEventListener('blur', () => {
+    makerInput.value = normalizeHeaderCode(makerInput.value, 2, '01');
+    p.settings.maker = makerInput.value;
+    ed.exportRom = null;
+    markDirty();
+  });
+  const gameCodeInput = $('#setGameCode');
+  gameCodeInput.addEventListener('input', () => {
+    const cleaned = gameCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+    if (gameCodeInput.value !== cleaned) gameCodeInput.value = cleaned;
+    p.settings.gameCode = normalizeHeaderCode(cleaned, 3, gameCodeFromTitle(p.settings.title || p.name));
+    refreshGameCodeHint();
+    ed.exportRom = null;
+    markDirty();
+  });
+  gameCodeInput.addEventListener('blur', () => {
+    const code = normalizeHeaderCode(gameCodeInput.value, 3, gameCodeFromTitle(p.settings.title || p.name));
+    gameCodeInput.value = code;
+    p.settings.gameCode = code;
+    refreshGameCodeHint();
+    ed.exportRom = null;
+    markDirty();
+  });
+  $('#setRevision').addEventListener('change', (e) => {
+    p.settings.revision = clamp(parseInt(e.target.value, 10) || 0, 0, MAX_REVISION);
+    ed.exportRom = null;
+    markDirty();
+  });
+  $('#setRegion').addEventListener('change', (e) => {
+    p.settings.region = regionDef(parseInt(e.target.value, 10)).code;
+    refreshGameCodeHint();
+    ed.exportRom = null;
+    markDirty();
+  });
+  $('#setReleaseDate').addEventListener('change', (e) => {
+    p.settings.releaseDate = /^\d{4}-\d{2}-\d{2}$/.test(e.target.value) ? e.target.value : '';
+    ed.exportRom = null;
+    markDirty();
+  });
+  $('#btnClearReleaseDate').addEventListener('click', () => {
+    const field = $('#setReleaseDate');
+    if (field) field.value = '';
+    p.settings.releaseDate = '';
+    ed.exportRom = null;
     markDirty();
   });
   $('#setLives').addEventListener('change', (e) => {
@@ -1675,13 +1752,16 @@ function renderExportPanel() {
             <div class="stat-row"><span>File</span><span>${escapeHtml(built.fileName)}</span></div>
             <div class="stat-row"><span>Format</span><span>${b.size.toLocaleString()} bytes (1 MiB) · .sfc</span></div>
             <div class="stat-row"><span>Memory map</span><span>${b.map}</span></div>
-            <div class="stat-row"><span>Region</span><span>${b.region}</span></div>
+            <div class="stat-row"><span>Region</span><span>${escapeHtml(b.region)}</span></div>
             <div class="stat-row"><span>Header title</span><span>${escapeHtml(b.title)}</span></div>
+            <div class="stat-row"><span>Maker · game code</span><span class="mono">${escapeHtml(b.makerCode)} · ${escapeHtml(b.gameCode)}</span></div>
+            <div class="stat-row"><span>Revision</span><span>${escapeHtml(b.revision)}</span></div>
+            <div class="stat-row"><span>Release date</span><span>${b.releaseDate ? escapeHtml(b.releaseDate) : 'Not set'}</span></div>
             <div class="stat-row"><span>Stages</span><span>${p.levels.length} stage${p.levels.length === 1 ? '' : 's'} · played in order</span></div>
             <div class="stat-row"><span>Sound effects</span><span>${p.settings.sfx !== false ? 'On · SPC700 driver' : 'Off'}</span></div>
             <div class="stat-row"><span>Music</span><span>${musicOn ? `${escapeHtml(musicLabel)} · SPC700 driver` : 'Off'}</span></div>
             <div class="stat-row"><span>Checksum</span><span class="mono">${b.checksumHex} (complement ${b.complementHex})</span></div>
-            <div class="stat-row"><span>Program payload</span><span>${b.payloadBytes.toLocaleString()} / 32,704 bytes · ${b.bankFree.toLocaleString()} spare</span></div>
+            <div class="stat-row"><span>Program payload</span><span>${b.payloadBytes.toLocaleString()} / 32,688 bytes · ${b.bankFree.toLocaleString()} spare</span></div>
             <div class="stat-row"><span>Vectors</span><span class="mono">RESET ${b.resetHex} · NMI ${b.nmiHex}</span></div>
           </div>
         </div>

@@ -43,6 +43,11 @@ export function createDemoProject() {
   project.settings = {
     ...project.settings,
     title: 'STONKIES JOURNEY',
+    maker: '01',
+    gameCode: 'STO',
+    revision: 0,
+    region: 1,
+    releaseDate: '',
     lives: 3,
     sfx: true,
     music: 'custom',

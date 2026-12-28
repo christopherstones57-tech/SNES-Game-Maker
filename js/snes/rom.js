@@ -11,6 +11,7 @@ import { MOVING_CLOUD_TILE } from '../art.js';
 import { buildPlatformerSource } from './platformer.js';
 import { buildShmupSource } from './shmup.js';
 import { buildSpcBlob, normalizeChiptune } from './spc.js';
+import { normalizeRomSettings, regionDef } from './header.js';
 import { textToTiles, cleanTitle } from '../font.js';
 
 export const ROM_SIZE = 1024 * 1024; // 8 Mbit LoROM: 32 banks (program in bank 0, stages in banks 1-31)
@@ -55,6 +56,11 @@ export function analyzeProject(project) {
   }
   const rawTitle = String(project.settings.title || project.name || '').toUpperCase().trim();
   if (rawTitle.length > 21) warnings.push('Game title is longer than 21 characters and will be shortened in the ROM header.');
+  const romMeta = normalizeRomSettings(project.settings, project.name);
+  const region = regionDef(romMeta.region);
+  if (region.pal) {
+    warnings.push(`Region is set to ${region.label} (PAL) — emulators run PAL cartridges at 50 Hz, about 17% slower than NTSC.`);
+  }
   return warnings;
 }
 
@@ -64,6 +70,11 @@ export function buildRom(project, { includeSource = false } = {}) {
   const warnings = analyzeProject(project);
 
   const displayTitle = cleanTitle(project.settings.title || project.name, 'SNES GAME');
+  const romMeta = normalizeRomSettings(project.settings, project.name);
+  const region = regionDef(romMeta.region);
+  const makerCode = romMeta.maker;
+  const gameCode = romMeta.gameCode + region.letter;
+  const revisionLabel = `1.${romMeta.revision}`;
   const winText = isPlatformer ? 'STAGE CLEAR' : 'MISSION COMPLETE';
   const overText = 'GAME OVER';
   const endText = isPlatformer ? 'YOU WIN!' : 'ALL CLEAR!';
@@ -141,8 +152,8 @@ export function buildRom(project, { includeSource = false } = {}) {
   }
 
   const payload = assembled.bytes;
-  if (payload.length > 0x7FC0) {
-    const e = new Error(`ROM program is too large for bank 0 (${payload.length} bytes, limit ${0x7FC0}).`);
+  if (payload.length > 0x7FB0) {
+    const e = new Error(`ROM program is too large for bank 0 (${payload.length} bytes, limit ${0x7FB0}).`);
     e.source = source;
     throw e;
   }
@@ -166,6 +177,12 @@ export function buildRom(project, { includeSource = false } = {}) {
   const resetAddr = sym('reset');
   const irqAddr = sym('irq');
 
+  // --- Expanded header at $7FB0 (used when developer ID $7FDA is $33) ---
+  for (let i = 0; i < 2; i++) rom[0x7FB0 + i] = makerCode.charCodeAt(i);
+  for (let i = 0; i < 4; i++) rom[0x7FB2 + i] = gameCode.charCodeAt(i);
+  // Reserved bytes and expansion flash/RAM/special version/chipset subtype stay zero.
+  for (let i = 0; i < 10; i++) rom[0x7FB6 + i] = 0x00;
+
   // --- LoROM header at $7FC0 ---
   const titleAscii = displayTitle.slice(0, 21).padEnd(21, ' ');
   for (let i = 0; i < 21; i++) rom[0x7FC0 + i] = Math.max(0x20, Math.min(0x7E, titleAscii.charCodeAt(i) || 0x20));
@@ -173,11 +190,17 @@ export function buildRom(project, { includeSource = false } = {}) {
   rom[0x7FD6] = 0x00; // ROM only
   rom[0x7FD7] = 0x0A; // 8 Mbit = 1 MiB
   rom[0x7FD8] = 0x00; // no SRAM
-  rom[0x7FD9] = 0x01; // North America (NTSC)
-  rom[0x7FDA] = 0x00; // license code
-  rom[0x7FDB] = 0x00; // version 1.0
-  // Unused header bytes at $7FE0–$7FE3 (keep stage data in bank 1 untouched).
-  for (let i = 0; i < 4; i++) rom[0x7FE0 + i] = 0x00;
+  rom[0x7FD9] = region.code; // country / region
+  rom[0x7FDA] = 0x33; // developer ID: expanded header (maker + game code above)
+  rom[0x7FDB] = romMeta.revision; // version 1.x
+  // $7FE0–$7FE3 are unused by the SNES: carry the optional release date.
+  if (romMeta.releaseDate) {
+    const [year, month, day] = romMeta.releaseDate.split('-').map(Number);
+    rom[0x7FE0] = Math.max(0, Math.min(255, year - 1900));
+    rom[0x7FE1] = Math.max(1, Math.min(12, month));
+    rom[0x7FE2] = Math.max(1, Math.min(31, day));
+  }
+  rom[0x7FE3] = 0x00;
 
   const putVec = (addr, val) => { rom[addr] = val & 0xFF; rom[addr + 1] = (val >> 8) & 0xFF; };
   // Native vectors
@@ -217,13 +240,22 @@ export function buildRom(project, { includeSource = false } = {}) {
     info: {
       size: ROM_SIZE,
       map: 'LoROM (slow, map mode $20)',
-      region: 'NTSC / North America',
+      region: region.pal ? `${region.label} · PAL 50 Hz` : `${region.label} · NTSC 60 Hz`,
+      regionLabel: region.label,
+      regionLetter: region.letter,
+      regionCode: region.code,
+      pal: region.pal,
+      makerCode,
+      gameCode,
+      revision: revisionLabel,
+      revisionNumber: romMeta.revision,
+      releaseDate: romMeta.releaseDate,
       title: headerTitle,
       displayTitle,
       checksum, checksumHex: '0x' + checksum.toString(16).toUpperCase().padStart(4, '0'),
       complementHex: '0x' + complement.toString(16).toUpperCase().padStart(4, '0'),
       payloadBytes: payload.length,
-      bankFree: 0x7FC0 - payload.length,
+      bankFree: 0x7FB0 - payload.length,
       stages: stages.length,
       resetAddr, nmiAddr, irqAddr,
       resetHex: '$' + resetAddr.toString(16).toUpperCase().padStart(4, '0'),

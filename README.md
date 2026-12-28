@@ -9,7 +9,7 @@ Everything runs client-side and saves locally in the browser. No build step, no 
 1. Open `index.html` (or tap **Run** in FreeMilk, or launch the Windows desktop app).
 2. Tap **Test Play Game** on the home screen to jump straight into the built-in **Stonkies Journey** demo game in the browser emulator, or **Test Play** in the editor to test the selected stage of the game you are working on. On a phone or tablet the test player shows an on-screen virtual pad and buttons under the game. Select any stage in Design and the editor's **Test Stage** button starts the test ROM from that stage.
 3. Pick **Platformer** or **Space Shooter** — each starts with a complete playable sample game.
-4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 60), duplicate, reorder and delete stages and to switch between them. Platformer stages are **five times longer than before (320 × 16 tiles, 5120 px wide — 20 screens)**. A live marker counter in the corner of the preview shows how many markers you have placed in the current stage (against the ROM budget of 127 for platformer or 48 for Space Shooter); it is editor-only and never written into the exported ROM. Use **Art** to repaint any tile, sprite or palette colour. Use **Music** to compose an eight-bar, 128-step lead-and-bass chiptune with the piano keyboard, preview it, and choose it as the exported track. Use **Settings** to change the project name, in-game title, starting hearts, sound effects and music, and to export or import a project `.json` backup.
+4. **Design** — paint terrain, hazards and markers with the brush palette. Use the **stage bar** above the canvas to add (up to 60), duplicate, reorder and delete stages and to switch between them. Platformer stages are **five times longer than before (320 × 16 tiles, 5120 px wide — 20 screens)**. A live marker counter in the corner of the preview shows how many markers you have placed in the current stage (against the ROM budget of 127 for platformer or 48 for Space Shooter); it is editor-only and never written into the exported ROM. Use **Art** to repaint any tile, sprite or palette colour. Use **Music** to compose an eight-bar, 128-step lead-and-bass chiptune with the piano keyboard, preview it, and choose it as the exported track. Use **Settings** to change the project name, in-game title, starting hearts, sound effects and music, cartridge ROM properties (maker code, game code, revision, region and release date), and to export or import a project `.json` backup.
 5. **Export ROM** — download the `.sfc` file or tap **Test in browser** to run it in an EmulatorJS-powered snes9x core (needs an internet connection on first launch).
 
 Saved games live in `localStorage`. Edits are saved automatically.
@@ -43,8 +43,8 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 
 ## What the exported ROM contains
 
-- **Format:** 1 MiB (8 Mbit) LoROM, map mode `$20`, North America / NTSC, no SRAM.
-- **Header:** 21-character title, fixed ROM-size/region fields, valid checksum and complement at `$7FDC–$7FDF` (sum of all bytes = `$FFFF`).
+- **Format:** 1 MiB (8 Mbit) LoROM, map mode `$20`, selectable region (North America / Japan / Europe and more), no SRAM.
+- **Header:** 21-character title, expanded header at `$7FB0–$7FBF` with your maker code (2 characters) and game code (3 characters plus the region letter), revision byte, editable country/region code at `$7FD9`, an optional release date in the spare `$7FE0–$7FE3` bytes, fixed ROM-size fields, and valid checksum and complement at `$7FDC–$7FDF` (sum of all bytes = `$FFFF`).
 - **Vectors:** RESET `$8000`, NMI and IRQ handlers in bank 0.
 - **Display:** 256×224, 60 Hz, BG Mode 1 with 16×16 background tiles (up to 64 tile graphics, 4bpp, 16 colours), 4bpp 16×16 OAM sprites and an 8×8 font for the HUD/messages.
 - **Engine:** A custom 65816 program assembled at export time by the built-in two-pass assembler (`js/snes/assembler.js`). It handles PPU/DMA uploads, VBlank NMI, manual controller polling, fixed-point physics, tile collision, enemies, collisions, scoring (BCD), HUD sprites and title/win/ending/game-over screens.
@@ -111,6 +111,7 @@ js/snes/common.js     Shared 65816 runtime: PPU setup, DMA, input, OAM, HUD
 js/snes/platformer.js Platformer engine source generator
 js/snes/shmup.js      Shoot 'em up engine source generator
 js/snes/rom.js        ROM builder, header/checksum, validation warnings
+js/snes/header.js     Cartridge header metadata: maker/game codes, regions, revisions
 desktop/              Tauri Windows wrapper (main.rs, tauri.conf.json)
 .github/workflows/    GitHub Actions build that produces the Windows .exe and browser HTML5 zip
 ```
