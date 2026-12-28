@@ -1260,6 +1260,18 @@ function sprBomber() {
   return p;
 }
 
+// Blank 16x16 sprite used by the custom enemy animation slots.
+function sprEmpty() {
+  return new Array(256).fill(0);
+}
+
+const CUSTOM_ENEMY_SPRITE_DEFS = [];
+for (let slot = 1; slot <= 5; slot++) {
+  for (let frame = 1; frame <= 3; frame++) {
+    CUSTOM_ENEMY_SPRITE_DEFS.push([`Custom Enemy ${slot} F${frame}`, sprEmpty]);
+  }
+}
+
 const PLATFORMER_SPRITE_DEFS = [
   ['Hero', sprHero], ['Slime', sprSlime], ['Coin', sprCoin],
   ['Goal Flag', sprFlag], ['Heart', sprHeart], ['Spiker', sprSpiker],
@@ -1271,11 +1283,13 @@ const PLATFORMER_SPRITE_DEFS = [
   ['Bouncer', sprBouncer], ['Flyer', sprFlyer],
   ['Hopper', sprHopper], ['Spitter', sprSpitter], ['Charger', sprCharger],
   ['Phantom', sprPhantom], ['Bomber', sprBomber],
+  ...CUSTOM_ENEMY_SPRITE_DEFS,
 ];
 const SHMUP_SPRITE_DEFS = [
   ['Star Ship', sprShip], ['Scout', sprScout], ['Weaver', sprWeaver],
   ['Tank', sprTank], ['Power-Up', sprPowerup], ['Asteroid', sprAsteroid],
   ['Boss Core', sprBossCore], ['Boss Wing', sprBossWing], ['Boss Pod', sprBossPod],
+  ...CUSTOM_ENEMY_SPRITE_DEFS,
 ];
 
 export const PLATFORMER_ENTITIES = [
@@ -1297,6 +1311,11 @@ export const PLATFORMER_ENTITIES = [
   { id: 16, key: 'charger', name: 'Charger', sprite: 20 },
   { id: 17, key: 'phantom', name: 'Phantom', sprite: 21 },
   { id: 18, key: 'bomber', name: 'Bomber', sprite: 22 },
+  { id: 19, key: 'custom1', name: 'Custom 1', sprite: 23 },
+  { id: 20, key: 'custom2', name: 'Custom 2', sprite: 26 },
+  { id: 21, key: 'custom3', name: 'Custom 3', sprite: 29 },
+  { id: 22, key: 'custom4', name: 'Custom 4', sprite: 32 },
+  { id: 23, key: 'custom5', name: 'Custom 5', sprite: 35 },
 ];
 export const SHMUP_ENTITIES = [
   { id: 1, key: 'scout', name: 'Scout', sprite: 1 },
@@ -1305,6 +1324,11 @@ export const SHMUP_ENTITIES = [
   { id: 4, key: 'asteroid', name: 'Asteroid', sprite: 5 },
   { id: 5, key: 'powerup', name: 'Power-Up', sprite: 4 },
   { id: 6, key: 'boss', name: 'Boss', sprite: 6 },
+  { id: 7, key: 'custom1', name: 'Custom 1', sprite: 9 },
+  { id: 8, key: 'custom2', name: 'Custom 2', sprite: 12 },
+  { id: 9, key: 'custom3', name: 'Custom 3', sprite: 15 },
+  { id: 10, key: 'custom4', name: 'Custom 4', sprite: 18 },
+  { id: 11, key: 'custom5', name: 'Custom 5', sprite: 21 },
 ];
 
 export const TILE_DEFS = {

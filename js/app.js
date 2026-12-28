@@ -15,6 +15,7 @@ import {
 } from './render.js';
 
 const STORAGE_KEY = 'snes-game-maker-v1';
+const APP_VERSION = '0.37.0';
 const PROJECT_BACKUP_FORMAT = 'snes-game-maker-project';
 const PROJECT_BACKUP_VERSION = 1;
 const els = { app: document.getElementById('app'), toast: document.getElementById('toast') };
@@ -139,7 +140,7 @@ function getMarkerProps(L, idx, key) {
 }
 function normalizeStage(rawStage, G, fallbackStage, type) {
   const maxTile = type === 'platformer' ? 63 : 15;
-  const maxEnt = type === 'platformer' ? 18 : 6;
+  const maxEnt = type === 'platformer' ? 23 : 11;
   const src = rawStage && typeof rawStage === 'object' ? rawStage : null;
   let level;
   let propSource = null;
@@ -316,7 +317,10 @@ function renderHome() {
   els.app.innerHTML = `<div class="home">
     <section class="home-hero">
       <div>
-        <div class="home-kicker">16-bit game studio · in your pocket</div>
+        <div class="home-topline">
+          <div class="home-kicker">16-bit game studio · in your pocket</div>
+          <span class="version-pill">v${APP_VERSION}</span>
+        </div>
         <h1 class="home-title">Make real <span>SNES games.</span></h1>
         <p class="home-lead">Design a platformer or a space shooter, paint your own pixel art, and export a finished Super Nintendo ROM that plays in Snes9x, bsnes, RetroArch and on original hardware.</p>
         <div class="home-actions">
@@ -455,7 +459,7 @@ function renderEditor() {
   els.app.innerHTML = `<div class="editor">
     <header class="topbar">
       <button class="btn btn-ghost btn-icon" id="btnBack" title="Back to your games" aria-label="Back to your games">${ICONS.back}</button>
-      <div class="brand-chip"><span class="brand-mark">${LOGO}</span><span class="brand-text">SNES<br>Maker</span></div>
+      <div class="brand-chip"><span class="brand-mark">${LOGO}</span><span class="brand-name"><span class="brand-text">SNES<br>Maker</span><span class="brand-version">v${APP_VERSION}</span></span></div>
       <div class="project-title-wrap">
         <input class="project-title-input" id="projectNameTop" value="${escapeHtml(p.name)}" maxlength="48" aria-label="Project name">
         <div class="project-sub"><span class="badge ${p.type === 'shmup' ? 'cyan' : ''}">${info.label}</span><span class="save-state" id="saveState">Saved</span></div>
@@ -935,6 +939,11 @@ const ENTITY_HINTS = {
   asteroid: 'Tough drifting rock. Three hits, 50 points.',
   powerup: 'Collect for +1 heart and 500 points.',
   boss: 'Place on the last wave row — spawns a huge multi-part boss with a health bar and three attack patterns (+5000). Mission Complete waits until it is destroyed.',
+  custom1: 'Patrols like a Slime, cycling through the 3 frames painted for Custom Enemy 1. Stomp or shoot it (+100).',
+  custom2: 'Patrols like a Slime, cycling through the 3 frames painted for Custom Enemy 2. Stomp or shoot it (+100).',
+  custom3: 'Patrols like a Slime, cycling through the 3 frames painted for Custom Enemy 3. Stomp or shoot it (+100).',
+  custom4: 'Patrols like a Slime, cycling through the 3 frames painted for Custom Enemy 4. Stomp or shoot it (+100).',
+  custom5: 'Patrols like a Slime, cycling through the 3 frames painted for Custom Enemy 5. Stomp or shoot it (+100).',
 };
 
 function markerInspectorHtml(p, L) {
@@ -1088,6 +1097,18 @@ const SPRITE_ROLES = {
   platformer: ['The player character. Flips left/right in-game.', 'Slow patrolling enemy (100 pts).', 'Collectible worth 10 points.', 'Touch it to clear the stage (+1000).', 'Restores one heart (up to 9).', 'Fast patrolling enemy (200 pts).', 'Moving platform — shuttles the hero between two points.', 'Bounce spring — launches the hero upward.', 'Stationary turret — fires slow projectiles.', 'Drifting cloud drawn for Moving Cloud tiles.', 'Hero run animation frame 1 of 3 — played while running on the ground.', 'Hero run animation frame 2 of 3.', 'Hero run animation frame 3 of 3.', 'Checkpoint flag before the hero reaches it.', 'Checkpoint flag lit after the hero reaches it — the respawn point.', 'Blaster power-up — collect it to let the hero fire bullets with Y.', 'Bouncer enemy — hops up and down in place (200 pts).', 'Flyer enemy — loops through the air around its marker (150 pts).', 'Hopper enemy — leaps along its platform, turning at walls and ledges (200 pts).', 'Spitter enemy — spits slow shots toward the hero (250 pts).', 'Charger enemy — charges at the hero when close (300 pts).', 'Phantom enemy — floats through walls toward the hero (250 pts).', 'Bomber enemy — flies overhead and drops bombs (300 pts).'],
   shmup: ['Your star fighter. Moves with the D-pad.', 'Straight-flying enemy (100 pts).', 'Zig-zagging enemy (150 pts).', 'Armoured gunship that fires aimed shots (300 pts).', 'Collect for an extra heart (+500 pts).', 'Tough drifting rock (50 pts).', 'The boss core — centre of the multi-part boss (5000 pts).', 'The boss’s armoured wings, mirrored on each side.', 'The boss’s lower cannon pods.'],
 };
+
+function customEnemyRoles(where) {
+  const out = [];
+  for (let slot = 1; slot <= 5; slot++) {
+    for (let frame = 1; frame <= 3; frame++) {
+      out.push(`Custom enemy ${slot} animation frame ${frame} of 3 — paint it, then place Custom ${slot} markers ${where}.`);
+    }
+  }
+  return out;
+}
+SPRITE_ROLES.platformer.push(...customEnemyRoles('in Design'));
+SPRITE_ROLES.shmup.push(...customEnemyRoles('in the wave rows'));
 
 function currentArtPalette(p) { return ed.artKind === 'tiles' ? p.palettes.bg : p.palettes.spr; }
 function currentArtList(p) { return ed.artKind === 'tiles' ? p.tiles : p.sprites; }

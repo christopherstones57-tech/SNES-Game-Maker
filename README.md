@@ -1,5 +1,7 @@
 # SNES Game Maker
 
+Version 0.37.0
+
 A self-contained, mobile-friendly studio for building real Super Nintendo games in the browser. Design a side-scrolling platformer or a vertical shoot 'em up, paint your own 16×16 pixel art, and export a finished **1 MiB (8 Mbit) LoROM `.sfc` ROM** that boots in Snes9x, bsnes/higan, Mesen-S, RetroArch, SNES9x EX+ and flash cartridges — no BIOS, patcher or toolchain needed.
 
 Everything runs client-side and saves locally in the browser. No build step, no server, no dependencies.
@@ -61,6 +63,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - Coins (+10), hearts (+1 heart), hazards (spikes/lava) and a Goal Flag (+1000, clears the stage).
 - Up to 127 markers (Start, Goal, Checkpoints, enemies, collectibles, moving platforms, springs, turrets and the Blaster power-up), 128 active entity slots. The collision map lives in the SNES's upper WRAM and spawn records are streamed from the stage bank as the level loads.
 - **Blaster power-up:** collect the Blaster marker to arm the hero's gun for the rest of the stage (the bullet icon appears beside the hearts). Press Y to fire up to four 8x8 bullets at a time in the facing direction; they destroy enemies and turrets and stop at solid tiles.
+- **Custom enemies:** the Art tab's sprite list includes five empty animated slots (**Custom Enemy 1–5**), each with three paintable frames. Paint them, then place **Custom 1–5** markers in Design: each patrols and turns at walls and ledges, cycles through its three frames, and can be stomped or shot just like a Slime.
 - **Checkpoints:** Paint a Checkpoint marker in Design; touching it lights the flag and stores it as the hero's respawn point for the rest of the stage, so losing a heart restarts there instead of at Start after the death sequence. Only the most recently reached checkpoint stays lit, and checkpoints reset when the stage loads.
 - **Moving platforms, springs and turrets:** Paint their markers in Design, then tap **Inspect** (or paint a new marker) to edit its behaviour in the Inspector: moving platforms shuttle horizontally or vertically with selectable distance and speed; springs launch the hero upward with Low, Medium or High bounce; stationary turrets fire slow projectiles Left, Right or Both at Slow, Normal or Fast rate.
 - **Background tiles:** Hill Top, Hill, Far Hill Top and Far Hill paint non-solid scenery behind the action. **Moving Cloud** blocks are lifted into a table at export and drift across the sky as background sprites, behind the terrain and hero. Ten **Castle Picture** tiles (Top 1–5 and Bottom 1–5, ids 22–31) are cut from one 80×32 scene and connect seamlessly when arranged in a 5×2 block to form a giant castle backdrop. Twenty blank **Custom Background** tiles (ids 32–51) can be repainted in the Art tab, renamed, and switched between Solid, Hazard and decorative in tile properties before piecing them together in Design.
@@ -78,6 +81,7 @@ Keyboard (arrow keys, X/Z/A/S, Enter) works alongside pads in the emulator, the 
 - Enemies: Scout (straight, 100 pts), Weaver (zig-zags and bounces, 150 pts), Tank (5 HP, fires aimed shots, 300 pts), Asteroid (3 HP, 50 pts), Power-Up (collect for +1 heart and 500 pts).
 - Enemy bullets (16 slots), invulnerability frames, hit feedback, HUD score/hearts, Game Over and Mission Complete screens (+5000).
 - **Boss battle:** Paint a Boss marker on the last wave row (the editor snaps it there, one per stage). The 48×32 multi-part boss glides in with a 48-hit health bar, cycles three attack patterns and awards a big 5000-point reward. Mission Complete only triggers once the boss is destroyed and every wave has spawned.
+- **Custom enemies:** five empty animated slots (**Custom Enemy 1–5**, three frames each) are included in the Space Shooter Art sprites. Place the matching **Custom 1–5** wave markers and they fly straight down while cycling their painted frames (100 points each).
 - Mission Complete loads the next stage with its own starfield and waves, carrying score; after the final stage an **ALL CLEAR!** ending plays.
 
 ## Current limits

@@ -18,6 +18,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Verify ROM builder (platformer, shmup, demo)
+        run: node scripts/verify-rom.mjs
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2

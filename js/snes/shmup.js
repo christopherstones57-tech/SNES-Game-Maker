@@ -29,6 +29,7 @@ export function buildShmupSource(project, asset) {
 .equ BOSS_BY      $68
 .equ BOSS_VX      $6A
 .equ BOSS_VY      $6C
+.equ ENT_ANIM     $AA
 .equ ENT_END      $78
 .equ TITLE_X      ${asset.centers.title}
 .equ PROMPT_X     ${asset.centers.prompt}
@@ -435,6 +436,12 @@ swo_not1:
   beq swo_asteroid
   cmp #$0006
   beq swo_boss
+  cmp #$0007
+  bcc swo_slow
+  lda #$0140            ; custom enemies fly straight down at Scout speed
+  sta ENT_BASE+8,y
+  bra swo_advance
+swo_slow:
   lda #$0099
   sta ENT_BASE+8,y
   bra swo_advance
@@ -1110,6 +1117,11 @@ de_not4:
   lda #$5000
   bra de_score
 de_not6:
+  cmp #$0007
+  bcc de_default
+  lda #$0100            ; custom enemies: 100 points
+  bra de_score
+de_default:
   lda #$0500
 de_score:
   jsr add_score
@@ -1452,6 +1464,18 @@ dss_hidden:
 
 draw_world_sh:
   rep #$30
+  ; Custom enemy sprites cycle frame 0-1-2-1 every 16 frames.
+  lda FRAME_W
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  and #$0003
+  tax
+  sep #$20
+  lda anim3_tbl,x
+  sta ENT_ANIM
+  rep #$20
   jsr draw_ship_sh
   ; enemies
   ldx #$0000
@@ -1476,6 +1500,16 @@ dws_ent_loop:
   lda ENT_BASE,x
   tay
   lda ent_spr_tbl_sh,y
+  sta TMP_W2
+  lda ENT_BASE,x
+  cmp #$0007
+  bcc dws_ent_frame_ok
+  lda TMP_W2
+  clc
+  adc ENT_ANIM
+  sta TMP_W2
+dws_ent_frame_ok:
+  lda TMP_W2
   tay
   lda spr_tile_tbl,y
   sta SPR_TILE
@@ -1824,8 +1858,8 @@ bo2_end:
     'spr_tiles:', ...dataLines(asset.sprTiles),
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
-    'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 16).join(','),
-    'ent_spr_tbl_sh:', '  .byte $00,$01,$02,$03,$05,$04,$06',
+    'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 32).join(','),
+    'ent_spr_tbl_sh:', '  .byte $00,$01,$02,$03,$05,$04,$06,$09,$0C,$0F,$12,$15',
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
     `msg_win: .byte ${asset.messages.win.join(',')}`,

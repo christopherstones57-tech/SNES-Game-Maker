@@ -69,6 +69,7 @@ export function buildPlatformerSource(project, asset) {
 .equ SPAWN_REC  $A8
 .equ PL_PREV_Y  $AA
 .equ PL_FALLING $AC
+.equ ENT_ANIM   $AE
 .equ REBUILD_PHASE $84
 .equ RBD_FIRST  $86
 .equ RBD_VT     $88
@@ -750,8 +751,15 @@ pl_spawn_not_start:
   bra pl_store_vx
 pl_chk_spiker:
   cmp #$0002
-  bne pl_vx_zero
+  bne pl_chk_custom
   lda #$0006
+  bra pl_store_vx
+pl_chk_custom:
+  cmp #$0013
+  bcc pl_vx_zero
+  cmp #$0018
+  bcs pl_vx_zero
+  lda #$0004
   bra pl_store_vx
 pl_vx_zero:
   lda #$0000
@@ -2963,6 +2971,12 @@ bhe_nonzero:
   beq bhe_check
   cmp #$0012
   beq bhe_check
+  cmp #$0013
+  bcc bhe_not_enemy
+  cmp #$0018
+  bcs bhe_not_enemy
+  brl bhe_check
+bhe_not_enemy:
   brl bhe_next
 bhe_check:
   lda TMP_W2
@@ -3340,6 +3354,18 @@ up_done:
 ; When dying the hero still draws (PL_INV is cleared); STATE_OVER hides him.
 draw_world:
   rep #$30
+  ; Custom enemy sprites cycle frame 0-1-2-1 every 16 frames.
+  lda FRAME_W
+  lsr a
+  lsr a
+  lsr a
+  lsr a
+  and #$0003
+  tax
+  sep #$20
+  lda anim3_tbl,x
+  sta ENT_ANIM
+  rep #$20
   lda GAME_STATE
   cmp #STATE_OVER
   beq dw_entities
@@ -3411,6 +3437,16 @@ dw_ent_loop:
   lda ENT_BASE,x
   tay
   lda ent_spr_tbl,y
+  sta TMP_W2
+  lda ENT_BASE,x
+  cmp #$0013
+  bcc dw_ent_frame_ok
+  lda TMP_W2
+  clc
+  adc ENT_ANIM
+  sta TMP_W2
+dw_ent_frame_ok:
+  lda TMP_W2
   tay
   lda spr_tile_tbl,y
   sta SPR_TILE
@@ -3771,8 +3807,8 @@ bo_end:
     'spr_tiles:', ...dataLines(asset.sprTiles),
     'font_tiles:', ...dataLines(asset.fontTiles),
     'stage_dma_tbl:', ...stageDmaLines,
-    'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 32).join(','),
-    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D,$0F,$10,$11,$12,$13,$14,$15,$16',
+    'spr_tile_tbl:', '  .byte ' + asset.sprTileTable.slice(0, 64).join(','),
+    'ent_spr_tbl:', '  .byte $00,$01,$05,$02,$04,$03,$00,$06,$07,$08,$0D,$0F,$10,$11,$12,$13,$14,$15,$16,$17,$1A,$1D,$20,$23',
     'tile_word_tbl:', '  .word ' + tileWords.join(','),
     `msg_title: .byte ${asset.messages.title.join(',')}`,
     `msg_press: .byte ${asset.messages.press.join(',')}`,
