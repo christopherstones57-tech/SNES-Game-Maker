@@ -4,7 +4,13 @@ import { createDemoProject } from '../js/demo.js';
 import { buildRom } from '../js/snes/rom.js';
 
 function verify(name, project) {
-  const built = buildRom(project);
+  let built;
+  try {
+    built = buildRom(project);
+  } catch (err) {
+    console.error(`${name}: ${err.message}`);
+    process.exit(1);
+  }
   const b = built.info;
   console.log(`${name}: payload ${b.payloadBytes} bytes (${b.bankFree} spare), checksum ${b.checksumHex}, ${built.warnings.length} warning(s)`);
   if (b.bankFree < 0) throw new Error(`${name}: program exceeds bank 0`);

@@ -440,7 +440,7 @@ swo_not1:
   bcc swo_slow
   lda #$0140            ; custom enemies fly straight down at Scout speed
   sta ENT_BASE+8,y
-  bra swo_advance
+  brl swo_advance
 swo_slow:
   lda #$0099
   sta ENT_BASE+8,y
