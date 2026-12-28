@@ -3481,7 +3481,8 @@ dw_ent_next:
   adc #$0010
   tax
   cpx ENT_END
-  bne dw_ent_loop
+  beq dw_ent_done
+  brl dw_ent_loop
 dw_ent_done:
   ; turret projectiles (8x8 font tile 51)
   ldx #$0000

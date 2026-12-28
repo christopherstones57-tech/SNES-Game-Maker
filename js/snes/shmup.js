@@ -1528,7 +1528,8 @@ dws_ent_next:
   adc #$0010
   tax
   cpx ENT_END
-  bne dws_ent_loop
+  beq dws_ent_done
+  brl dws_ent_loop
 dws_ent_done:
   ; player bullets (8x8, second tile table, tile 50)
   ldx #$0000
