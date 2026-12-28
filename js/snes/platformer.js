@@ -64,6 +64,7 @@ export function buildPlatformerSource(project, asset) {
 .equ BULLET_BASE $01D0
 .equ REBUILD_BUF $0D00
 .equ STAGE_COLL $3000          ; collision map lives in upper WRAM (bank $7E)
+.equ ENT_SNAP   $5000          ; starting entity table, restored to respawn enemies
 .equ CLOUD_BUF  $1F00
 .equ SPAWN_PTR  $A6
 .equ SPAWN_REC  $A8
@@ -858,6 +859,30 @@ pl_spawn_done:
   lda #SPIKE_DOWN_TIME
   sta SPIKE_TMR
   jsr upload_spike_frame
+  jsr save_entity_snapshot
+  rts
+
+; Keep a copy of the freshly initialised entity table in upper WRAM so every
+; enemy can return to its starting spot after the hero loses a life.
+save_entity_snapshot:
+  rep #$30
+  phb
+  sep #$20
+  lda #$7E
+  pha
+  plb
+  rep #$30
+  ldx #$0000
+ses_loop:
+  cpx ENT_END
+  beq ses_done
+  lda ENT_BASE,x
+  sta ENT_SNAP,x
+  inx
+  inx
+  bra ses_loop
+ses_done:
+  plb
   rts
 
 ; Bouncer: hop upward from the marker row and rebound forever.
@@ -1640,6 +1665,7 @@ update_dying:
   sta GAME_STATE
   rts
 ud_respawn:
+  jsr respawn_enemies
   lda #$005A
   sta PL_INV
   lda RESP_X
@@ -1658,6 +1684,65 @@ ud_respawn:
   jsr rebuild_begin
   jsr music_play
 ud_done:
+  rts
+
+; Bring every enemy back to the state it had when the stage loaded and clear
+; enemy shots and bombs. Runs when the hero respawns after losing a life.
+respawn_enemies:
+  rep #$30
+  phb
+  sep #$20
+  lda #$7E
+  pha
+  plb
+  rep #$30
+  ldx #$0000
+rse_loop:
+  cpx ENT_END
+  beq rse_clear_proj
+  lda ENT_SNAP,x
+  and #$00FF
+  cmp #$0001
+  beq rse_restore
+  cmp #$0002
+  beq rse_restore
+  cmp #$000C
+  bcc rse_next
+  cmp #$0018
+  bcs rse_next
+rse_restore:
+  lda ENT_SNAP,x
+  sta ENT_BASE,x
+  lda ENT_SNAP+2,x
+  sta ENT_BASE+2,x
+  lda ENT_SNAP+4,x
+  sta ENT_BASE+4,x
+  lda ENT_SNAP+6,x
+  sta ENT_BASE+6,x
+  lda ENT_SNAP+8,x
+  sta ENT_BASE+8,x
+  lda ENT_SNAP+10,x
+  sta ENT_BASE+10,x
+  lda ENT_SNAP+12,x
+  sta ENT_BASE+12,x
+  lda ENT_SNAP+14,x
+  sta ENT_BASE+14,x
+rse_next:
+  txa
+  clc
+  adc #$0010
+  tax
+  bra rse_loop
+rse_clear_proj:
+  lda #$0000
+  ldx #$0000
+rse_zero_proj:
+  sta PROJ_BASE,x
+  inx
+  inx
+  cpx #$0080
+  bne rse_zero_proj
+  plb
   rts
 
 ; ---------------------------------------------------------------------------
