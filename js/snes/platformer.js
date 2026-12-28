@@ -67,6 +67,8 @@ export function buildPlatformerSource(project, asset) {
 .equ CLOUD_BUF  $1F00
 .equ SPAWN_PTR  $A6
 .equ SPAWN_REC  $A8
+.equ PL_PREV_Y  $AA
+.equ PL_FALLING $AC
 .equ REBUILD_PHASE $84
 .equ RBD_FIRST  $86
 .equ RBD_VT     $88
@@ -2295,9 +2297,24 @@ uoe_enemy_after_move:
   bne uoe_enemy_touch
   rts
 uoe_enemy_touch:
-  lda PL_VY
-  bmi uoe_hurt
+  ; A stomp only counts when the hero came down onto the enemy from above.
+  ; Landing on solid ground on the same frame clears PL_VY, so check whether
+  ; the hero actually descended this frame and whether his feet are still in
+  ; the enemy's upper part; anything else is a side or underside hit.
+  lda PL_FALLING
   beq uoe_hurt
+  lda ENT_BASE+4,x
+  lsr a
+  lsr a
+  lsr a
+  clc
+  adc #$000A            ; feet must be within the enemy's top 10 px
+  sta TMP_W0
+  lda PL_PY
+  clc
+  adc #$000E            ; hero's feet (hitbox is 14 px tall)
+  cmp TMP_W0
+  bcs uoe_hurt
   ; stomp: deactivate, score, bounce
   lda #$0000
   sta ENT_BASE,x
@@ -3216,9 +3233,21 @@ up_jump_held:
   sta PL_VY
 up_grav_done:
   jsr move_player_x
+  lda PL_Y
+  sta PL_PREV_Y
   lda #$0000
   sta PL_GROUND
   jsr move_player_y
+  ; Remember whether the hero descended this frame (a landing zeroes PL_VY).
+  lda #$0000
+  sta PL_FALLING
+  lda PL_Y
+  cmp PL_PREV_Y
+  bcc up_not_falling
+  beq up_not_falling
+  lda #$0001
+  sta PL_FALLING
+up_not_falling:
   ; advance the 3-frame run cycle while moving on the ground
   lda PL_GROUND
   beq up_anim_idle
